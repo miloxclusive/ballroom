@@ -67,6 +67,17 @@
       <div class="shield" id="shield"></div>
       <div class="empty" id="empty"><div><p id="empty-text"></p><div class="empty-links hidden" id="empty-links"></div></div></div>
       <div class="tap-to-sync hidden" id="tap-sync"><span>Touche ▶ pour lancer le son</span><button class="tap-btn" id="tap-play" type="button">Lancer</button></div>
+      <div class="brave-help hidden" id="brave-help">
+        <strong>Brave bloque YouTube</strong>
+        <ol>
+          <li>Clique sur le <b>lion</b> à droite de l'adresse → <b>Shields désactivés</b> pour ce site</li>
+          <li>Toujours bloqué ? Réglages Brave → Confidentialité → Cookies tiers → autorise <b>[*.]youtube.com</b> et <b>[*.]google.com</b></li>
+        </ol>
+        <div class="blocked-actions">
+          <button class="btn ghost small" id="brave-hide">Masquer</button>
+          <button class="btn small" id="brave-retry">Réessayer</button>
+        </div>
+      </div>
       <div class="blocked hidden" id="blocked">
         <strong>Lecture bloquée</strong>
         <p id="blocked-text"></p>
@@ -92,6 +103,7 @@
         <span class="rating-avg" id="rating-avg"></span>
       </div>
       <div class="countdown hidden" id="countdown"><div class="countdown-fill" id="countdown-fill"></div></div>
+      <div class="votes hidden" id="votes"></div>
       <p class="break-status" id="break-status"></p>
       <div class="break-actions hidden" id="break-actions">
         <button class="btn ghost small hidden" id="hold-btn">Pause</button>
@@ -155,6 +167,17 @@
 
 <div class="floaters" id="floaters"></div>
 
+<!-- Page de fin d'album (listening party) -->
+<section class="endpage hidden" id="endpage" aria-label="Fin de l'écoute">
+  <div class="end-inner" id="end-inner"></div>
+</section>
+
+<!-- Invitation : le chef relance une salle -->
+<div class="relaunch-card hidden" id="relaunch-card">
+  <p id="relaunch-text"></p>
+  <div><button class="btn ghost small" id="relaunch-no">Rester</button><button class="btn small" id="relaunch-yes">Rejoindre</button></div>
+</div>
+
 <!-- Carte "note ce titre" (titres passés, mode enchaîner) -->
 <div class="tray hidden" id="tray">
   <button class="tray-close" id="tray-close" aria-label="Plus tard">×</button>
@@ -187,6 +210,13 @@
 <div class="sheet wide hidden" id="settings-sheet">
   <h3>Salle</h3>
   <div id="settings-form"></div>
+</div>
+
+<!-- Relancer une salle avec les mêmes personnes (chef) -->
+<div class="sheet wide hidden" id="relaunch-sheet">
+  <h3>Nouvelle salle</h3>
+  <div id="relaunch-form"></div>
+  <button class="btn create-go" id="relaunch-go">Relancer</button>
 </div>
 
 <!-- Décalage de synchro (perso) -->

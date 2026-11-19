@@ -129,4 +129,33 @@ async function identify(item) {
   return p;
 }
 
-module.exports = { identify, norm, parse, cleanTitle, keyOf, albumKeyOf };
+// Retrouver un album sur Deezer depuis son nom (ex : titre d'une playlist YouTube "Album - SPLIT")
+const albumFound = new Map();
+async function findAlbum(artist, title) {
+  const t = cleanTitle(String(title || '').replace(/^(album|full album|ep)\s*[-:]\s*/i, '').replace(/\s*[-–]\s*(full album|album complet).*$/i, ''));
+  const k = `${norm(artist)}|${norm(t)}`;
+  if (albumFound.has(k)) return albumFound.get(k);
+  const want = norm(t.replace(EDITION, ''));
+  let rel = null;
+  for (const q of [`artist:"${artist}" album:"${t}"`, `${artist} ${t}`]) {
+    const j = await getJSON(`https://api.deezer.com/search/album?limit=10&q=${encodeURIComponent(q)}`);
+    const hits = (j && Array.isArray(j.data) ? j.data : []).filter((a) => {
+      const at = norm(cleanTitle(String(a.title || '').replace(EDITION, '')));
+      const aa = norm(a.artist && a.artist.name), wa = norm(artist);
+      return at && want && (at === want || at.includes(want) || want.includes(at)) && aa && (aa === wa || aa.includes(wa) || wa.includes(aa));
+    });
+    if (!hits.length) continue;
+    hits.sort((a, b) => (norm(a.title) === want ? 0 : 1) - (norm(b.title) === want ? 0 : 1));
+    const a = hits[0];
+    rel = { key: albumKeyOf(a.artist.name, a.title), title: cleanTitle(a.title) || a.title, author: a.artist.name,
+      artwork: a.cover_xl || a.cover_big || a.cover_medium || null,
+      type: ['album', 'ep', 'single'].includes(a.record_type) ? a.record_type : 'album' };
+    break;
+  }
+  // Rien sur Deezer : on garde le nom du lien, rangé comme album
+  if (!rel && want) rel = { key: albumKeyOf(artist, t), title: t, author: artist, artwork: null, type: 'album' };
+  albumFound.set(k, rel);
+  return rel;
+}
+
+module.exports = { findAlbum, identify, norm, parse, cleanTitle, keyOf, albumKeyOf };

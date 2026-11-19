@@ -71,6 +71,7 @@ const DEFAULT_SETTINGS = {
   control: 'modos',    // qui contrôle la lecture : 'chef' | 'modos' (chef + modos) | 'all'
   maxPeople: 0,        // nombre max de personnes (0 = pas de limite)
   private: false,      // salle sur invitation : le chef accepte chaque nouvel arrivant
+  showVotes: true,     // listening party : voir la note de chacun une fois que tout le monde a noté
 };
 function cleanSettings(x, base = DEFAULT_SETTINGS) {
   const out = { ...base };
@@ -84,6 +85,7 @@ function cleanSettings(x, base = DEFAULT_SETTINGS) {
   const m = Number(x.maxPeople);
   if (Number.isInteger(m) && m >= 0 && m <= 100) out.maxPeople = m === 1 ? 2 : m;
   if (typeof x.private === 'boolean') out.private = x.private;
+  if (typeof x.showVotes === 'boolean') out.showVotes = x.showVotes;
   return out;
 }
 
@@ -111,6 +113,9 @@ function createRoom(hostToken, settings) {
     rateable: new Set(),   // titres écoutés (ou passés) : on peut les noter
     countdown: null,       // { endsAt } ou { remaining, paused: true } pendant une pause
     timer: null,
+    reviews: new Map(),    // token -> avis sur l'album (fin d'écoute)
+    carryRoles: new Map(), // salle relancée : token -> rôle gardé de la salle d'avant
+    relaunchedTo: null,    // code de la nouvelle salle si le chef a relancé
   };
   rooms.set(room.code, room);
   return room;
@@ -159,7 +164,9 @@ function pickAlbum(room, found) {
   if (fa && partyAlb && fa.key === partyAlb.key) return { ...partyAlb, artwork: partyAlb.artwork || fa.artwork, type: fa.type };
   // Single sorti avant l'album : s'il est du même artiste, on le range dans l'album écouté
   const sameArtist = (x, y) => { x = songs.norm(x); y = songs.norm(y); return !!x && !!y && (x === y || x.includes(y) || y.includes(x)); };
-  if (partyAlb && (!fa || fa.type === 'single') && sameArtist(found.song.artist, party.artist)) return partyAlb;
+  // Listening party d'un album : un son du même artiste compte dans CET album
+  // (même si Deezer le range dans un single sorti avant, une compil, une réédition…)
+  if (partyAlb && sameArtist(found.song.artist, party.artist)) return { ...partyAlb, artwork: partyAlb.artwork || (fa && fa.artwork) || null };
   if (fa) return fa;
   if (partyAlb && !found.matched) return partyAlb;
   return null;
@@ -179,6 +186,47 @@ async function identifyItem(room, item) {
     item.release = item.album ? { ...item.album, type: 'album' } : null;
   }
   return item;
+}
+
+// Un album ajouté d'un coup (lien d'album / playlist) = UN album, même si Deezer
+// range certains titres dans leurs singles sortis avant (ex : SPLIT de Josman)
+async function groupBatch(room, items) {
+  const groups = new Map();
+  for (const it of items) {
+    const k = it.album ? it.album.key : null; // titres venus du même lien d'album / playlist
+    if (!k) continue;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(it);
+  }
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    // Artiste principal : celui de la majorité des titres
+    const artists = new Map();
+    for (const it of list) { const a = songs.norm(it.song && it.song.artist); if (a) artists.set(a, (artists.get(a) || 0) + 1); }
+    const [topArtist, topN] = [...artists].sort((a, b) => b[1] - a[1])[0] || [];
+    const sameArtist = topN && topN / list.length >= 0.6; // sinon c'est une playlist mélangée : on ne regroupe pas
+    // 1) L'album (ou EP) le plus fréquent parmi les titres
+    const count = new Map();
+    for (const it of list) if (it.release && it.release.type !== 'single') {
+      const c = count.get(it.release.key) || { n: 0, rel: it.release };
+      c.n++; count.set(it.release.key, c);
+    }
+    let best = [...count.values()].sort((a, b) => b.n - a.n)[0];
+    let rel = best && (best.n >= 2 || best.n / list.length >= 0.3) ? best.rel : null;
+    // 2) Sinon : l'album de la soirée (même artiste), ou on cherche le titre du lien sur Deezer
+    const party = room.settings.mode === 'party' && room.settings.album;
+    if (!rel && party && sameArtist && songs.norm(party.artist).includes(topArtist.split(' ')[0])) {
+      rel = { key: songs.albumKeyOf(party.artist, party.title), title: party.title, author: party.artist, artwork: party.artwork || null, type: 'album' };
+    }
+    if (!rel && sameArtist && list[0].album && list[0].album.title) {
+      const artistName = list.find((it) => songs.norm(it.song.artist) === topArtist).song.artist;
+      rel = await songs.findAlbum(artistName, list[0].album.title);
+    }
+    if (!rel) continue;
+    // Playlist mélangée : seuls les titres du même artiste vont dans l'album
+    const sameAs = (a) => { const x = songs.norm(a), y = songs.norm(rel.author); return !!x && !!y && (x === y || x.includes(y) || y.includes(x)); };
+    for (const it of list) if (sameArtist || sameAs(it.song && it.song.artist)) it.release = { ...rel };
+  }
 }
 
 // Notes déjà données sur le compte (clé de la musique → note), gardées un moment en mémoire
@@ -221,6 +269,17 @@ async function prefill(room, item) {
     io.to(sid).emit('mine', myRatings(room, token));
   }
   if (changed) { checkCountdown(room); broadcast(room); }
+}
+
+// Avis d'une personne sur un album (un seul par album, texte vide = supprimé)
+async function saveReview(uid, rel, text) {
+  const ref = db.collection('reviews').doc(sha(`${uid}|${rel.key}`));
+  if (!text) return ref.delete();
+  await ref.set({
+    uid, albumKey: rel.key, albumTitle: rel.title || null, albumAuthor: rel.author || null,
+    albumArtwork: rel.artwork || null, albumType: rel.type || null,
+    text, updatedAt: FieldValue.serverTimestamp(),
+  });
 }
 
 // Sauvegarde dans Firestore : UNE note par personne et par musique. Si ça rate, la soirée continue.
@@ -276,7 +335,48 @@ function publicState(room) {
     rateable: [...room.rateable],
     countdown: room.countdown,
     pending: [...room.pending.values()].map(({ id, name }) => ({ id, name })),
+    votes: revealedVotes(room),
+    reviews: [...room.reviews.entries()].map(([t, r]) => {
+      const p = room.people.get(t);
+      return p ? { id: p.id, name: p.name, avatar: p.avatar || null, color: p.color || null, text: r.text, at: r.at } : null;
+    }).filter(Boolean).sort((a, b) => a.at - b.at),
+    release: mainRelease(room),
+    relaunchedTo: room.relaunchedTo,
   };
+}
+
+// Note de chacun sur un titre, montrée seulement quand tout le monde a noté
+// (ou quand on est passé à la suite) — pour ne pas influencer les autres
+function revealedVotes(room) {
+  if (room.settings.mode !== 'party' || room.settings.showVotes === false) return {};
+  const out = {};
+  const online = new Set(room.online.values());
+  room.queue.forEach((it, i) => {
+    const k = trackKey(it);
+    if (out[k] || !room.rateable.has(k)) return;
+    const votes = room.ratings.get(k);
+    if (!votes || !votes.size) return;
+    const allRated = online.size > 0 && [...online].every((t) => votes.has(t));
+    if (!(allRated || i < room.index || room.phase === 'end')) return;
+    out[k] = [...votes.entries()].map(([t, v]) => {
+      const p = room.people.get(t);
+      return p ? { id: p.id, name: p.name, avatar: p.avatar || null, color: p.color || null, value: v } : null;
+    }).filter(Boolean).sort((a, b) => b.value - a.value);
+  });
+  return out;
+}
+// L'album de la soirée : celui de la plupart des titres de la file
+function mainRelease(room) {
+  if (room.settings.mode !== 'party') return null;
+  const count = new Map();
+  for (const it of room.queue) if (it.release) {
+    const c = count.get(it.release.key) || { n: 0, rel: it.release };
+    c.n++; count.set(it.release.key, c);
+  }
+  const best = [...count.values()].sort((a, b) => b.n - a.n)[0];
+  if (best) return best.rel;
+  const a = room.settings.album;
+  return a ? { key: songs.albumKeyOf(a.artist, a.title), title: a.title, author: a.artist, artwork: a.artwork || null, type: 'album' } : null;
 }
 const broadcast = (room) => io.to(room.code).emit('state', publicState(room));
 
@@ -470,7 +570,7 @@ io.on('connection', (socket) => {
       return;
     }
     if (!person) {
-      person = { id: shortId(), name, role: token === r.hostToken ? 'chef' : 'auditeur' };
+      person = { id: shortId(), name, role: token === r.hostToken ? 'chef' : (r.carryRoles.get(token) || 'auditeur') };
       r.people.set(token, person);
     } else if (!person.uid) {
       person.name = name; // un compte connecté garde son pseudo de compte
@@ -647,7 +747,10 @@ io.on('connection', (socket) => {
     const wasOver = r.phase === 'end';
     r.queue.push(...added);
     // En fond : on reconnaît chaque musique (titre propre, album) puis on prévient tout le monde
-    Promise.all(added.map((it) => identifyItem(r, it))).then(() => broadcast(r)).catch(() => {});
+    Promise.all(added.map((it) => identifyItem(r, it)))
+      .then(() => groupBatch(r, added))
+      .then(() => broadcast(r))
+      .catch((e) => console.warn('Reconnaissance :', e.message));
     if (wasEmpty) { r.phase = 'play'; setPlayback(r, { index: 0, position: 0, playing: false }); }
     else if (wasOver && r.settings.mode === 'jukebox') advance(r); // la file était finie : ça repart tout seul
     done({ added: added.length });
@@ -742,6 +845,41 @@ io.on('connection', (socket) => {
     checkCountdown(room);
     broadcast(room);
     saveRating(room, token, item, v, socket.data.uid);
+  });
+
+  // ── Avis sur l'album (fin de listening party), façon Letterboxd ──
+  socket.on('review:set', async ({ text } = {}, ack) => {
+    const done = (x) => typeof ack === 'function' && ack(x);
+    if (!room || !room.online.has(socket.id) || room.settings.mode !== 'party') return done({ error: 'Impossible ici' });
+    const token = room.online.get(socket.id);
+    const t = String(text || '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 500);
+    if (t) room.reviews.set(token, { text: t, at: Date.now() }); else room.reviews.delete(token);
+    broadcast(room);
+    const uid = socket.data.uid, rel = mainRelease(room);
+    if (!db || !uid || !rel) return done({ ok: true, saved: false });
+    try {
+      await saveReview(uid, rel, t);
+      done({ ok: true, saved: true });
+    } catch (e) { console.warn('Avis non sauvegardé :', e.message); done({ ok: true, saved: false }); }
+  });
+
+  // ── Relancer une salle avec les mêmes personnes (chef, fin d'écoute) ──
+  socket.on('room:relaunch', ({ settings } = {}, ack) => {
+    const done = (x) => typeof ack === 'function' && ack(x);
+    const me = personOf(room, socket);
+    if (!room || !me || me.role !== 'chef') return done({ error: 'Seul le chef peut relancer' });
+    const token = room.online.get(socket.id);
+    const r = createRoom(token, settings);
+    // Tout le monde d'ici peut entrer direct (même si la nouvelle salle est sur invitation), en gardant son rôle
+    for (const [t, p] of room.people) {
+      if (p.kicked) continue;
+      r.admitted.add(t);
+      if (p.role === 'modo') r.carryRoles.set(t, 'modo');
+    }
+    room.relaunchedTo = r.code;
+    io.to(room.code).emit('relaunch', { code: r.code, by: me.name });
+    broadcast(room);
+    done({ code: r.code });
   });
 
   // ── Compte : rattacher ce navigateur (invité) à un compte Google ──

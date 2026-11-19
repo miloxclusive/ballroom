@@ -196,3 +196,12 @@ textarea.field { resize: none; font: inherit; line-height: 1.45; }
 .rel-head > div { min-width: 0; text-align: left; }
 .rel-head h3 { text-align: left; padding: 0; }
 .rel-head .p-cover { box-shadow: 0 0 0 1px rgba(255,255,255,.08) inset; background: rgba(255,255,255,.04); }
+
+/* v9 : avis sur les albums */
+.p-has-review { font-style: normal; color: var(--muted); margin-left: 4px; }
+.rel-review { margin: 0 0 14px; padding: 10px 14px; border-left: 2px solid var(--accent); color: var(--text); white-space: pre-wrap; word-break: break-word; font-size: 14px; }
+.rel-review-edit { margin-bottom: 14px; background: var(--surface); border: 1px solid var(--line, rgba(255,255,255,.08)); border-radius: 12px; padding: 8px; }
+.rel-review-edit textarea { border: 0; background: transparent; resize: vertical; min-height: 64px; }
+.rel-review-edit .review-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.rel-review-edit .review-foot small { color: var(--muted); font-size: 12px; }
+.edit-hint { color: var(--muted); font-size: 12px; margin: -4px 0 12px; }

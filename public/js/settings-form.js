@@ -2,7 +2,7 @@
 //  Réglages d'une salle — à la création (accueil) et dans la salle (chef)
 //  Peu de mots : chaque réglage tient en un libellé et des choix courts.
 // ─────────────────────────────────────────────────────────────
-const ROOM_DEFAULTS = { name: '', album: null, mode: 'party', continuous: false, countdown: 10, control: 'modos', maxPeople: 0, private: false };
+const ROOM_DEFAULTS = { name: '', album: null, mode: 'party', continuous: false, countdown: 10, control: 'modos', maxPeople: 0, private: false, showVotes: true };
 
 // Recherche d'album en ligne (utilisée aussi par le profil)
 function albumSearch(input, results, onPick) {
@@ -56,6 +56,7 @@ function settingsForm(container, initial, { onChange = () => {}, namePlaceholder
 
       <div class="sf-rows">
         <label class="sf-row sf-party"><span>Enchaîner</span><span class="switch"><input type="checkbox" data-key="continuous"><i></i></span></label>
+        <label class="sf-row sf-party"><span>Notes de chacun</span><span class="switch"><input type="checkbox" data-key="showVotes"><i></i></span></label>
         <div class="sf-row sf-party sf-break"><span>Après les notes</span>${chips('countdown', [[5, '5 s'], [10, '10 s'], [20, '20 s'], [0, 'Manuel']])}</div>
         <div class="sf-row"><span>Contrôle</span>${chips('control', [['chef', 'Chef'], ['modos', '+ modos'], ['all', 'Tous']])}</div>
         <div class="sf-row"><span>Places</span>${chips('maxPeople', [[4, '4'], [8, '8'], [15, '15'], [0, '∞']])}</div>
@@ -69,6 +70,7 @@ function settingsForm(container, initial, { onChange = () => {}, namePlaceholder
     container.querySelectorAll('.seg button').forEach((b) => b.classList.toggle('on', b.dataset.mode === v.mode));
     $c('[data-key="continuous"]').checked = v.continuous;
     $c('[data-key="private"]').checked = v.private;
+    $c('[data-key="showVotes"]').checked = v.showVotes !== false;
     container.querySelectorAll('.chips').forEach((g) => g.querySelectorAll('.chip')
       .forEach((c) => c.classList.toggle('on', String(v[g.dataset.key]) === c.dataset.val)));
     container.querySelectorAll('.sf-party').forEach((el) => el.classList.toggle('hidden', v.mode !== 'party'));
@@ -97,6 +99,7 @@ function settingsForm(container, initial, { onChange = () => {}, namePlaceholder
   }));
   $c('[data-key="continuous"]').addEventListener('change', (e) => set('continuous', e.target.checked));
   $c('[data-key="private"]').addEventListener('change', (e) => set('private', e.target.checked));
+  $c('[data-key="showVotes"]').addEventListener('change', (e) => set('showVotes', e.target.checked));
   albumSearch($c('.alb-search input'), $c('.alb-results'), (a) => set('album', a));
   $c('.alb-picked').addEventListener('click', (e) => { if (e.target.closest('.alb-x')) set('album', null); });
   // Le nom est envoyé quand on a fini de taper (pas à chaque lettre)

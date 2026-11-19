@@ -172,6 +172,7 @@ function openEdit() {
   renderEditAlbums();
   $('#top4-on').checked = profile.showTop4 !== false;
   $('#ratings-on').checked = profile.showRatings !== false;
+  $('#relaunch-auto').checked = profile.relaunch !== 'invite';
   editColor = profile.color || null;
   paintColors();
   $('#edit-top4').classList.toggle('off', !$('#top4-on').checked);
@@ -298,6 +299,7 @@ $('#edit-save').addEventListener('click', async () => {
     top4: draft.top4,
     showTop4: $('#top4-on').checked,
     showRatings: $('#ratings-on').checked,
+    relaunch: $('#relaunch-auto').checked ? 'auto' : 'invite',
     color: editColor,
     links: Object.fromEntries([...document.querySelectorAll('[data-link]')].map((i) => [i.dataset.link, i.value])),
   };
@@ -408,7 +410,7 @@ const starText = (v) => (v == null ? '' : '★'.repeat(Math.floor(v)) + (v % 1 >
 function poster(a, big) {
   return `<button type="button" class="p-poster${big ? ' big' : ''}" data-rel="${esc(a.key)}" title="${esc(a.title)} · ${esc(a.author)}">
     <span class="p-cover">${cover(a)}</span>
-    <span class="p-poster-meta"><span class="p-poster-stars">${starText(a.avg)}</span><small>${esc(a.label || 'Album')}</small></span>
+    <span class="p-poster-meta"><span class="p-poster-stars">${starText(a.avg)}${a.review ? '<i class="p-has-review" title="Avis">≡</i>' : ''}</span><small>${esc(a.label || 'Album')}</small></span>
     ${big ? `<b>${esc(a.title)}</b><small class="p-poster-by">${esc(a.author)}</small>` : ''}
   </button>`;
 }
@@ -431,10 +433,30 @@ async function openRelease(key) {
           </div>
         </div>
       </div>
+      ${isMine() && !a.key.startsWith('song:') ? `
+        <div class="rel-review-edit">
+          <textarea class="field" id="rel-review" maxlength="500" rows="3" placeholder="Ton avis sur ${a.label === 'Single' ? 'ce son' : 'cet album'}">${esc(a.review || '')}</textarea>
+          <div class="review-foot"><small id="rel-review-note"></small><button class="btn small" id="rel-review-save" type="button">Enregistrer</button></div>
+        </div>` : a.review ? `<blockquote class="rel-review">${esc(a.review)}</blockquote>` : ''}
       <ol class="rel-tracks">${a.tracks.map((t) => `<li><span>${esc(t.title)}</span><span class="p-poster-stars">${starText(t.value)}</span></li>`).join('')}</ol>
       ${isMine() ? '<button class="link-btn" id="rel-manage">Modifier mes notes</button>' : ''}`;
     const m = $('#rel-manage');
     if (m) m.addEventListener('click', openRatings);
+    const sv = $('#rel-review-save');
+    if (sv) sv.addEventListener('click', async () => {
+      sv.disabled = true;
+      try {
+        const text = $('#rel-review').value.trim();
+        const r = await fetch('/api/me/reviews', { method: 'PUT', headers: { 'Content-Type': 'application/json', ...(await authHeader()) },
+          body: JSON.stringify({ albumKey: a.key, text, albumTitle: a.title, albumAuthor: a.author }) });
+        if (!r.ok) throw new Error();
+        a.review = text;
+        (profile.stats.recent || []).forEach((x) => { if (x.key === a.key) x.review = text; });
+        $('#rel-review-note').textContent = text ? 'Enregistré' : 'Avis retiré';
+        render();
+      } catch { toast('Impossible pour le moment'); }
+      sv.disabled = false;
+    });
   };
   paint();
   openSheet('#release-sheet');

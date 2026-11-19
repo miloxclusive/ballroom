@@ -11,7 +11,8 @@ const YTP = {
   init() {
     this.player = new YT.Player('yt-player', {
       width: '100%', height: '100%',
-      host: 'https://www.youtube.com',
+      // Brave bloque les cookies de YouTube : la version "sans cookies" passe souvent mieux
+      host: navigator.brave ? 'https://www.youtube-nocookie.com' : 'https://www.youtube.com',
       playerVars: {
         controls: 0, disablekb: 1, rel: 0, playsinline: 1, iv_load_policy: 3, fs: 0, modestbranding: 1,
         enablejsapi: 1,

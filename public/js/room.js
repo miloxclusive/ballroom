@@ -62,6 +62,7 @@ playerEvents.error = ({ source, code }) => {
   blockedKey = loadedKey;
   setIssue('blocked');
   renderBlocked();
+  braveHelp(true);
 };
 
 const current = () => state && state.queue[state.index];
@@ -129,6 +130,7 @@ function sync() {
   if (state.playing) {
     if (st === 'playing') {
       if (needsGesture) { setGesture(false); lastSeekAt = 0; } // la personne a lancé : on se recale tout de suite
+      braveHelp(false);
       playTries = 0;
       correctDrift(be, target);
       return;
@@ -178,7 +180,17 @@ function showLayer(source) {
 
 // Le navigateur bloque le son tant qu'on n'a pas cliqué DANS le lecteur (Safari, iPhone…).
 // On enlève alors la protection anti-clic pour que le clic atteigne le bouton ▶ du lecteur.
+// Brave : YouTube demande souvent de "se connecter" (cookies bloqués) → on explique quoi faire
+const isBrave = !!navigator.brave;
+let braveHidden = false;
+function braveHelp(on) {
+  const show = on && isBrave && !braveHidden && current()?.source === 'yt';
+  $('#brave-help').classList.toggle('hidden', !show);
+}
+$('#brave-hide').addEventListener('click', () => { braveHidden = true; braveHelp(false); });
+$('#brave-retry').addEventListener('click', () => location.reload());
 function setGesture(on) {
+  braveHelp(on);
   if (needsGesture === on) return;
   needsGesture = on;
   $('#tap-sync').classList.toggle('hidden', !on);
@@ -433,7 +445,7 @@ function render() {
   renderQueue();
   renderMembers();
   renderRating();
-  renderRecap();
+  renderEnd();
   renderTray();
   renderAccount();
 }
@@ -757,7 +769,12 @@ function renderRating() {
   $('#hold-btn').classList.toggle('hidden', !c);
   $('#hold-btn').textContent = c?.paused ? 'Reprendre' : 'Pause';
   $('#continue-btn').textContent = last ? 'Récap' : 'Suite';
+  // Une fois que tout le monde a noté : la note de chacun
+  const vs = (state.votes || {})[k];
+  $('#votes').classList.toggle('hidden', !vs);
+  if (vs) $('#votes').innerHTML = vs.map(voteChip).join('');
 }
+const voteChip = (v) => `<span class="vote" title="${esc(v.name)}">${avatarHTML(v)}<b>${fmtNote(v.value)}</b></span>`;
 // Barre + secondes du décompte (animées en continu)
 (function tickCountdown() {
   const c = state?.countdown;
@@ -1039,4 +1056,154 @@ document.addEventListener('click', (e) => {
   else { document.body.classList.remove('queue-hidden'); store.set('ballroom:queueHidden', '0'); }
   paintQueueBtn();
   setTimeout(() => $('#add-input').focus(), 320);
+});
+
+
+// ══════════════ Page de fin d'album (listening party) ══════════════
+// Les moyennes (toi / salle / Ballroom), le podium, la note de chacun, les avis, et relancer une salle
+let endClosed = false, endBuilt = false, reviewDraftSet = false;
+const mean = (xs) => (xs.length ? Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 10) / 10 : null);
+function buildEnd() {
+  $('#end-inner').innerHTML = `
+    <button class="end-close" id="end-close" type="button" aria-label="Revenir à la salle">×</button>
+    <header class="end-head" id="end-head"></header>
+    <div class="end-avgs" id="end-avgs"></div>
+    <p class="recap-hint hidden" id="end-hint"></p>
+    <section class="end-block" id="end-podium-wrap"><h2>Podium</h2><div class="podium" id="end-podium"></div></section>
+    <section class="end-block">
+      <h2>Ton avis</h2>
+      <div class="review-box">
+        <textarea class="field" id="end-review" maxlength="500" rows="3" placeholder="Ce que t'en as pensé"></textarea>
+        <div class="review-foot"><small id="end-review-note"></small><button class="btn small" id="end-review-go" type="button">Publier</button></div>
+      </div>
+      <div class="reviews" id="end-reviews"></div>
+    </section>
+    <section class="end-block"><h2>Titres</h2><ol class="end-tracks" id="end-tracks"></ol></section>
+    <div id="end-export"></div>
+    <div class="end-actions" id="end-actions"></div>`;
+  $('#end-close').addEventListener('click', () => { endClosed = true; renderEnd(); });
+  $('#end-review-go').addEventListener('click', () => {
+    const text = $('#end-review').value.trim();
+    $('#end-review-go').disabled = true;
+    socket.emit('review:set', { text }, (r) => {
+      $('#end-review-go').disabled = false;
+      if (!r || r.error) return toast((r && r.error) || 'Impossible pour le moment');
+      toast(!text ? 'Avis retiré' : r.saved ? 'Avis publié sur ton profil' : account() ? 'Avis publié' : 'Avis publié · connecte-toi pour le garder');
+    });
+  });
+  document.getElementById('end-actions').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    if (b.dataset.act === 'back') { endClosed = true; renderEnd(); }
+    if (b.dataset.act === 'leave') location.href = '/';
+    if (b.dataset.act === 'relaunch') openRelaunch();
+    if (b.dataset.act === 'join') location.href = '/r/' + state.relaunchedTo;
+  });
+  endBuilt = true;
+}
+function renderEnd() {
+  const show = !!state && joined && isParty() && state.phase === 'end' && state.queue.length > 0;
+  $('#recap').classList.add('hidden');
+  if (!show) endClosed = false;
+  const open = show && !endClosed;
+  $('#endpage').classList.toggle('hidden', !open);
+  document.body.classList.toggle('end-open', open);
+  if (!open) return;
+  if (!endBuilt) buildEnd();
+
+  const rows = state.queue.map((q, i) => ({ q, i, k: keyOf(q) })).filter((r) => isRateable(r.q));
+  const scored = rows.filter((r) => state.stats[r.k]);
+  const room = mean(scored.map((r) => state.stats[r.k].avg));
+  const myAvg = mean(rows.filter((r) => mine[r.k]).map((r) => mine[r.k]));
+  const rel = state.release;
+  const relKey = rel && rel.key;
+  if (relKey && !globalAvg.has(relKey)) {
+    globalAvg.set(relKey, null);
+    fetch(`/api/release?key=${encodeURIComponent(relKey)}`).then((r) => r.json()).then((j) => { globalAvg.set(relKey, j); renderEnd(); }).catch(() => {});
+  }
+  const all = relKey && globalAvg.get(relKey);
+  const num = (v) => (v != null ? `${fmtAvg(v)}<span>/5</span>` : '–');
+  const art = rel && rel.artwork;
+  $('#end-head').innerHTML = `
+    ${art ? `<img class="end-cover" src="${esc(art)}" alt="" onerror="this.remove()">` : ''}
+    <div><small>Fin de l'écoute</small><h1>${esc(rel ? rel.title : ($('#room-name').textContent || 'Écoute'))}</h1>${rel && rel.author ? `<p>${esc(rel.author)}</p>` : ''}</div>`;
+  $('#end-avgs').innerHTML = `
+    <div><small>Toi</small><strong>${num(myAvg)}</strong></div>
+    <div><small>Salle</small><strong>${num(room)}</strong></div>
+    ${all && all.avg != null ? `<div title="${all.people} personne${all.people > 1 ? 's' : ''}"><small>Ballroom</small><strong>${num(all.avg)}</strong></div>` : ''}`;
+  const unrated = rows.filter((r) => !mine[r.k]).length;
+  $('#end-hint').classList.toggle('hidden', !unrated);
+  $('#end-hint').textContent = `${unrated} titre${unrated > 1 ? 's' : ''} à noter`;
+
+  // Podium : les 3 titres les mieux notés par la salle (2e · 1er · 3e)
+  const top = scored.slice().sort((a, b) => state.stats[b.k].avg - state.stats[a.k].avg || state.stats[b.k].count - state.stats[a.k].count).slice(0, 3);
+  $('#end-podium-wrap').classList.toggle('hidden', top.length < 2);
+  const place = (r, n) => r ? `<div class="pod pod-${n}">
+      <span class="pod-art">${(r.q.release && r.q.release.artwork) || r.q.artwork ? `<img src="${esc((r.q.release && r.q.release.artwork) || r.q.artwork)}" alt="" onerror="this.remove()">` : ''}</span>
+      <b>${esc(songTitle(r.q))}</b><small>★ ${fmtAvg(state.stats[r.k].avg.toFixed(1))}</small>
+      <div class="pod-step"><span>${n}</span></div></div>` : '';
+  $('#end-podium').innerHTML = place(top[1], 2) + place(top[0], 1) + place(top[2], 3);
+
+  // Avis : on pré-remplit le sien une fois, puis on ne touche plus à ce qu'on tape
+  const ta = $('#end-review');
+  const myRev = (state.reviews || []).find((r) => r.id === meId);
+  if (!reviewDraftSet && myRev) { ta.value = myRev.text; reviewDraftSet = true; }
+  $('#end-review-note').textContent = account() ? 'Visible sur ton profil' : 'Connecte-toi pour le garder sur ton profil';
+  const voteOf = (id) => mean(rows.map((r) => ((state.votes || {})[r.k] || []).find((v) => v.id === id)).filter(Boolean).map((v) => v.value));
+  $('#end-reviews').innerHTML = (state.reviews || []).filter((r) => r.id !== meId).map((r) => {
+    const a = voteOf(r.id);
+    return `<article class="review">${avatarHTML(r)}<div><p class="review-who"><b>${esc(r.name)}</b>${a != null ? `<span>${starTxt(a)}</span>` : ''}</p><p class="review-text">${esc(r.text)}</p></div></article>`;
+  }).join('');
+
+  // Titres : ta note (modifiable), la moyenne, la note de chacun
+  $('#end-tracks').innerHTML = rows.map((r) => {
+    const st = state.stats[r.k], my = mine[r.k] || 0, vs = (state.votes || {})[r.k];
+    return `<li>
+      <div class="et-main"><span class="recap-n">${r.i + 1}</span><span class="recap-t">${esc(songTitle(r.q))}</span>
+        <span class="recap-g">${my && st ? '★ ' + fmtAvg(st.avg.toFixed(1)) : ''}</span>
+        <span class="stars small">${starsHTML(r.i, my)}</span></div>
+      ${vs && vs.length > 1 ? `<div class="votes small">${vs.map(voteChip).join('')}</div>` : ''}
+    </li>`;
+  }).join('');
+  $('#end-export').innerHTML = rows.some((r) => mine[r.k]) ? `<button class="ratings-export" id="ratings-export" type="button">
+      <span><b>Reporter sur Ratings</b><small>Tes notes sur 10</small></span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7M9 7h8v8"/></svg></button>` : '';
+
+  $('#end-actions').innerHTML = state.relaunchedTo && !isChef()
+    ? `<button class="btn" data-act="join">Rejoindre la nouvelle salle</button><button class="btn ghost" data-act="leave">Quitter</button>`
+    : isChef()
+      ? `<button class="btn" data-act="relaunch">Relancer une salle</button><button class="btn ghost" data-act="back">Revenir à la salle</button><button class="link-btn" data-act="leave">Quitter</button>`
+      : `<p class="end-wait">Le chef peut relancer une salle avec tout le monde</p><button class="btn ghost" data-act="back">Revenir à la salle</button><button class="link-btn" data-act="leave">Quitter</button>`;
+}
+const starTxt = (v) => '★'.repeat(Math.floor(v)) + (v % 1 >= 0.5 ? '½' : '');
+
+// ── Relancer : mêmes réglages de création de salle, tout le monde suit ──
+let relaunchForm = null;
+function openRelaunch() {
+  if (!isChef()) return;
+  const base = { ...state.settings, name: '', album: null };
+  if (!relaunchForm) relaunchForm = settingsForm($('#relaunch-form'), base, { namePlaceholder: `Salle de ${me()?.name || ''}`.trim() });
+  else relaunchForm.set(base);
+  openSheet('#relaunch-sheet');
+}
+$('#relaunch-go').addEventListener('click', () => {
+  $('#relaunch-go').disabled = true;
+  socket.emit('room:relaunch', { settings: relaunchForm.get() }, (r) => {
+    $('#relaunch-go').disabled = false;
+    if (!r || r.error) return toast((r && r.error) || 'Impossible pour le moment');
+    location.href = '/r/' + r.code;
+  });
+});
+socket.on('relaunch', ({ code, by } = {}) => {
+  if (!code || isChef()) return;
+  const pref = (account() && account().relaunch) || 'auto';
+  if (pref === 'auto') {
+    toast(`${by || 'Le chef'} relance une salle`);
+    setTimeout(() => { location.href = '/r/' + code; }, 900);
+    return;
+  }
+  $('#relaunch-text').textContent = `${by || 'Le chef'} relance une salle`;
+  $('#relaunch-card').classList.remove('hidden');
+  $('#relaunch-yes').onclick = () => { location.href = '/r/' + code; };
+  $('#relaunch-no').onclick = () => $('#relaunch-card').classList.add('hidden');
 });

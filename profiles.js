@@ -59,6 +59,7 @@ function publicUser(uid, u) {
     showTop4: u.showTop4 !== false,
     color: COLORS.includes(u.color) ? u.color : null,
     showRatings: u.showRatings !== false,
+    relaunch: u.relaunch === 'invite' ? 'invite' : 'auto', // salle relancée : suivre tout seul ou recevoir une invitation
   };
 }
 
@@ -170,6 +171,7 @@ function profileRoutes(db) {
     }
     if (typeof req.body.showTop4 === 'boolean') patch.showTop4 = req.body.showTop4;
     if (typeof req.body.showRatings === 'boolean') patch.showRatings = req.body.showRatings;
+    if (['auto', 'invite'].includes(req.body.relaunch)) patch.relaunch = req.body.relaunch;
     if (req.body.color !== undefined) patch.color = COLORS.includes(req.body.color) ? req.body.color : FieldValue.delete();
     if (req.body.syncOffset !== undefined) {
       const o = Number(req.body.syncOffset);
@@ -271,6 +273,23 @@ function profileRoutes(db) {
     res.json({ ok: true });
   });
 
+  // Écrire / modifier / effacer son avis sur un album depuis son profil
+  router.put('/api/me/reviews', async (req, res) => {
+    if (!db) return off(res);
+    const me = await whoIs(req);
+    if (!me) return res.status(401).json({ error: 'Pas connecté' });
+    const key = String(req.body.albumKey || '').slice(0, 300);
+    if (!key) return res.status(400).json({ error: 'Album manquant' });
+    const text = String(req.body.text || '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 500);
+    const ref = db.collection('reviews').doc(require('crypto').createHash('sha1').update(`${me.uid}|${key}`).digest('hex'));
+    if (!text) { await ref.delete(); return res.json({ ok: true, text: '' }); }
+    await ref.set({
+      uid: me.uid, albumKey: key, albumTitle: clean(req.body.albumTitle, 140) || null,
+      albumAuthor: clean(req.body.albumAuthor, 80) || null, text, updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+    res.json({ ok: true, text });
+  });
+
   // Note moyenne d'un album sur tout Ballroom (tout le monde réuni)
   router.get('/api/release', async (req, res) => {
     if (!db) return off(res);
@@ -304,8 +323,17 @@ function profileRoutes(db) {
       const owner = !!viewer && viewer.uid === uid;
       // Notes privées : seul le propriétaire voit ses stats
       if (!u.showRatings && !owner) return res.json({ ...u, stats: null, owner });
-      const rs = await db.collection('ratings').where('uid', '==', uid).limit(3000).get();
-      res.json({ ...u, owner, stats: computeStats(dedupe(rs.docs)) });
+      const [rs, rv] = await Promise.all([
+        db.collection('ratings').where('uid', '==', uid).limit(3000).get(),
+        db.collection('reviews').where('uid', '==', uid).limit(500).get(),
+      ]);
+      const stats = computeStats(dedupe(rs.docs));
+      // Avis (commentaires) sur les albums, rattachés à leur album
+      const reviews = {};
+      rv.docs.forEach((d) => { const r = d.data(); if (r.text) reviews[r.albumKey] = { text: r.text, at: ts(r.updatedAt) || 0 }; });
+      for (const a of stats.albums) if (reviews[a.key]) a.review = reviews[a.key].text;
+      for (const a of stats.recent) if (reviews[a.key]) a.review = reviews[a.key].text;
+      res.json({ ...u, owner, stats });
     } catch (e) {
       console.warn('Profil illisible :', e.message);
       res.status(500).json({ error: 'Erreur de lecture du profil' });
