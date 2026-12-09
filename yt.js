@@ -2,8 +2,8 @@
 //  Recherche sans coller de lien
 //  1. On cherche le son / l'album sur Deezer (rapide, gratuit, bonnes infos)
 //  2. Au clic, on trouve la bonne vidéo YouTube (clip ou audio) ou la playlist de l'album
-//  YouTube : avec une clé API (variable YOUTUBE_KEY) c'est fiable ; sans clé on lit la page
-//  de recherche de YouTube (marche, mais YouTube peut changer sa page du jour au lendemain).
+//  YouTube : on lit d'abord la page de recherche de YouTube (gratuit, sans limite) ; la clé API
+//  (variable YOUTUBE_KEY, ~100 recherches/jour) ne sert qu'en secours si la page ne répond pas.
 //  Chaque résultat est gardé en mémoire (et dans la base) pour ne pas refaire la recherche.
 //  - GET  /api/find?q=&type=track|album  → résultats Deezer
 //  - POST /api/resolve { type, artist, title, clip, deezerId } → { videoId } ou { list } ou { videos }
@@ -73,12 +73,16 @@ async function pageSearch(q, type) {
   })(data);
   return out;
 }
+// D'abord la recherche gratuite (page YouTube, sans limite) ; la clé API seulement si ça rate,
+// pour garder le quota (≈ 100 recherches/jour) pour les cas où on en a vraiment besoin
 async function ytSearch(q, type) {
+  const free = await pageSearch(q, type);
+  if (free.length) return free;
   if (KEY) {
     const r = await apiSearch(q, type);
     if (r && r.length) return r;
   }
-  return pageSearch(q, type);
+  return [];
 }
 
 // ── Choisir la bonne vidéo ──
