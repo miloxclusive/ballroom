@@ -45,62 +45,53 @@
     if (g && g.nextPreview && (!nextAudio || nextAudio.src !== g.nextPreview)) { nextAudio = new Audio(g.nextPreview); nextAudio.preload = 'auto'; }
   }
 
-  // ── Écrans ──
+  // ── Écrans ── (peu de mots : chaque écran dit une seule chose)
+
   function lobbyHTML(g) {
     const ready = g.players.filter((p) => p.count > 0 && p.online).length;
-    const meP = g.players.find((p) => p.id === meId);
+    const mine = (g.players.find((p) => p.id === meId) || {}).count || 0;
     return `
-      <header class="g-head"><small>Jeu</small><h1>À qui est ce son ?</h1>
-        <p>Chacun apporte ses sons. À chaque round, un extrait : devine à qui il est.</p></header>
-      <section class="g-card">
-        <h2>Tes sons <span class="g-count">${meP ? meP.count : 0}</span></h2>
-        <form class="g-import" id="g-import" autocomplete="off">
-          <input class="field" id="g-url" placeholder="Lien de playlist : Spotify, Deezer, Apple Music, YouTube">
-          <button class="btn" type="submit" id="g-import-btn">Importer</button>
-        </form>
-        <div class="g-search">
-          <input class="field" id="g-q" placeholder="… ou ajoute des sons un par un" autocomplete="off">
-          <div class="g-results" id="g-results"></div>
-        </div>
-        <div class="g-sources">${gme.sources.map((s) => `
-          <div class="g-source"><span class="g-plat">${esc(s.platform)}</span><b>${esc(s.label)}</b><small>${s.count} son${s.count > 1 ? 's' : ''}</small>
-            <button type="button" class="g-x" data-src="${esc(s.id)}" aria-label="Retirer">×</button></div>`).join('')}</div>
-        <p class="g-note">Les autres ne voient que ton nombre de sons, jamais lesquels.</p>
-      </section>
-      <section class="g-card">
-        <h2>Joueurs</h2>
-        <div class="g-players">${g.players.filter((p) => p.online).map((p) => `
-          <div class="g-player${p.count ? ' ready' : ''}">${avatarHTML(p)}<b>${esc(p.name)}</b><small>${p.count ? `${p.count} sons` : 'pas encore de sons'}</small></div>`).join('')}</div>
-      </section>
-      <div class="g-actions">
+      <h1 class="g-title">À qui est ce son ?</h1>
+      <p class="g-sub">Chacun apporte ses sons. Devine à qui ils sont.</p>
+      <div class="g-mine">${mine}</div>
+      <p class="g-mine-label">${mine ? `son${mine > 1 ? 's' : ''} · secret${mine > 1 ? 's' : ''}` : 'Ajoute tes sons'}</p>
+      <form class="g-add" id="g-add" autocomplete="off">
+        <input class="field" id="g-q" placeholder="Lien de playlist ou nom d’un son">
+        <div class="g-results" id="g-results"></div>
+      </form>
+      ${gme.sources.length ? `<div class="g-chips">${gme.sources.map((s) => `
+        <span class="g-chip"><span>${esc(s.id === 'hand' ? 'À la main' : s.platform)}</span><b>${s.count}</b><button type="button" data-src="${esc(s.id)}" aria-label="Retirer">×</button></span>`).join('')}</div>` : ''}
+      <div class="g-crowd">${g.players.filter((p) => p.online).map((p) => `
+        <div class="g-face${p.count ? ' ready' : ''}" title="${esc(p.name)}${p.count ? '' : ' · pas encore de sons'}">${avatarHTML(p)}<small>${esc(p.name)}</small></div>`).join('')}</div>
+      <div class="g-cta">
         ${isChef()
-          ? `<button class="btn" id="g-start" ${ready < 2 ? 'disabled' : ''}>Lancer la partie</button>
-             <span class="g-settings">${g.rounds} rounds · extraits de ${g.clip} s · <button class="link-btn" id="g-tune">changer</button></span>
-             ${ready < 2 ? '<p class="g-note">Il faut au moins 2 joueurs avec des sons.</p>' : ''}`
-          : `<p class="g-wait">${ready < 2 ? 'Il faut au moins 2 joueurs avec des sons' : 'Le chef va lancer la partie'}</p>`}
+          ? `<button class="btn" id="g-start" ${ready < 2 ? 'disabled' : ''}>${ready < 2 ? 'En attente des joueurs' : 'Lancer'}</button>
+             <button class="g-tune" id="g-tune" type="button">${g.rounds} rounds · ${g.clip} s</button>`
+          : `<p class="g-wait">${ready < 2 ? 'En attente des joueurs' : 'Le chef va lancer'}</p>`}
       </div>`;
   }
 
   function roundHTML(g) {
     const c = g.current;
     const before = clock.now() < c.startAt;
-    const voted = !!gme.myVote;
+    const sent = !!gme.myVote;
+    const chosen = sent ? new Set(gme.myVote) : picks;
     const others = g.players.filter((p) => p.online && p.id !== meId);
     return `
-      <div class="g-top"><span>Round ${g.round}/${g.rounds}</span><span class="g-voted">${g.players.filter((p) => p.voted).length} vote${g.players.filter((p) => p.voted).length > 1 ? 's' : ''}</span></div>
+      <div class="g-round">${g.round} / ${g.rounds}</div>
       <div class="g-disc">
         ${c.artwork ? `<img class="g-art blur" src="${esc(c.artwork)}" alt="">` : '<div class="g-art blur"></div>'}
-        <div class="g-count-down" id="g-cd">${before ? Math.ceil((c.startAt - clock.now()) / 1000) : ''}</div>
+        <div class="g-cd" id="g-cd">${before ? Math.ceil((c.startAt - clock.now()) / 1000) : ''}</div>
       </div>
-      <div class="g-bar"><i id="g-fill"></i></div>
-      ${soundBlocked ? '<button class="btn small g-sound" id="g-sound">Touche pour activer le son</button>' : ''}
+      <div class="g-clipbar"><i id="g-ring"></i></div>
+      ${soundBlocked ? '<button class="btn small g-sound" id="g-sound">Activer le son</button>' : ''}
       ${gme.owner
-        ? `<div class="g-owner"><b>C'est ton son 🤫</b><small>Fais genre. Si personne ne te trouve : +75</small></div>`
-        : `<p class="g-ask">${voted ? 'Vote envoyé' : 'À qui est ce son ? (un ou plusieurs)'}</p>
-           <div class="g-choices">${others.map((p) => `
-             <button type="button" class="g-choice${(voted ? gme.myVote.includes(p.id) : picks.has(p.id)) ? ' on' : ''}" data-pick="${esc(p.id)}" ${voted ? 'disabled' : ''}>${avatarHTML(p)}<span>${esc(p.name)}</span></button>`).join('')}</div>
-           ${voted ? '' : `<button class="btn" id="g-vote" ${picks.size ? '' : 'disabled'}>Valider</button>`}`}
-      ${isChef() ? '<button class="link-btn g-skip" id="g-skip">Révéler maintenant</button>' : ''}`;
+        ? `<div class="g-secret"><b>C’est le tien.</b><small>Chut.</small></div>`
+        : `<div class="g-pick${sent ? ' sent' : ''}">${others.map((p) => `
+             <button type="button" class="g-who${chosen.has(p.id) ? ' on' : ''}" data-pick="${esc(p.id)}" ${sent ? 'disabled' : ''}>${avatarHTML(p)}<span>${esc(p.name)}</span></button>`).join('')}</div>
+           <p class="g-hint">${sent ? 'Envoyé' : picks.size ? '' : 'Un ou plusieurs'}</p>
+           ${sent ? '' : `<button class="btn g-go" id="g-vote" ${picks.size ? '' : 'hidden'}>Valider</button>`}`}
+      ${isChef() ? '<button class="g-ghost" id="g-skip" type="button">Révéler</button>' : ''}`;
   }
 
   function revealHTML(g) {
@@ -108,40 +99,39 @@
     const owners = c.owners.map(playerById);
     const res = new Map((c.results || []).map((r) => [r.id, r]));
     return `
-      <div class="g-top"><span>Round ${g.round}/${g.rounds}</span></div>
-      <div class="g-reveal">
-        ${c.artwork ? `<img class="g-art" src="${esc(c.artwork)}" alt="">` : '<div class="g-art"></div>'}
-        <div class="g-song"><b>${esc(c.title)}</b><span>${esc(c.artist)}</span></div>
-      </div>
-      <p class="g-was">C'était ${owners.length > 1 ? 'à' : 'le son de'}</p>
-      <div class="g-owners">${owners.map((o) => `<div class="g-owner-chip">${avatarHTML(o)}<b>${esc(o.name)}</b>${(c.traps || []).includes(o.id) ? '<small>Son piège +75</small>' : ''}</div>`).join('')}</div>
-      <div class="g-score">${g.players.map((p, i) => {
+      <div class="g-round">${g.round} / ${g.rounds}</div>
+      <div class="g-reveal-art">${c.artwork ? `<img class="g-art" src="${esc(c.artwork)}" alt="">` : '<div class="g-art"></div>'}</div>
+      <div class="g-song"><b>${esc(c.title)}</b><span>${esc(c.artist)}</span></div>
+      <div class="g-owners">${owners.map((o) => `<span class="g-owner">${avatarHTML(o)}${esc(o.name)}${(c.traps || []).includes(o.id) ? '<em>piège +75</em>' : ''}</span>`).join('')}</div>
+      <div class="g-board">${g.players.map((p) => {
         const r = res.get(p.id);
-        return `<div class="g-row"><span class="g-rank">${i + 1}</span>${avatarHTML(p)}<b>${esc(p.name)}</b>
-          ${r ? `<span class="g-picks">${r.picks.map((id) => `<i class="${c.owners.includes(id) ? 'ok' : 'ko'}">${esc(playerById(id).name)}</i>`).join('')}</span><span class="g-gain ${r.gained >= 0 ? 'up' : 'down'}">${fmtPts(r.gained)}</span>` : '<span class="g-picks"></span><span class="g-gain"></span>'}
-          <span class="g-pts">${p.score}</span></div>`;
+        const d = r ? r.gained : (c.traps || []).includes(p.id) ? 75 : null;
+        return `<div class="g-line${p.id === meId ? ' me' : ''}">${avatarHTML(p)}<b>${esc(p.name)}</b>
+          <span class="g-delta ${d > 0 ? 'up' : d < 0 ? 'down' : ''}">${d == null ? '' : fmtPts(d)}</span><span class="g-total">${p.score}</span></div>`;
       }).join('')}</div>
-      <div class="g-next"><span id="g-next-in"></span>${isChef() ? '<button class="btn small" id="g-next">Suivant</button>' : ''}</div>`;
+      <div class="g-timer"><i id="g-timer"></i></div>
+      ${isChef() ? '<button class="g-ghost g-next" id="g-next" type="button">Suivant</button>' : ''}`;
   }
 
   function endHTML(g) {
     const e = g.end || {};
     const pod = e.podium || [];
-    const place = (p, n) => (p ? `<div class="pod pod-${n}"><span class="pod-art g-pod-av">${avatarHTML(p)}</span><b>${esc(p.name)}</b><small>${p.score} pts</small><div class="pod-step"><span>${n}</span></div></div>` : '');
-    const stat = (s, label, fmt) => (s ? `<div class="g-stat"><small>${label}</small><b>${esc(s.name)}</b><span>${fmt(s.value)}</span></div>` : '');
+    const place = (p, n) => (p ? `<div class="pod pod-${n}"><span class="pod-art g-pod-av">${avatarHTML(p)}</span><b>${esc(p.name)}</b><small>${p.score}</small><div class="pod-step"><span>${n}</span></div></div>` : '');
+    const fact = (s, label, fmt) => (s ? `<div class="g-fact"><span>${label}</span><b>${esc(s.name)} · ${fmt(s.value)}</b></div>` : '');
     return `
-      <header class="g-head"><small>Fin de la partie</small><h1>${pod[0] ? `${esc(pod[0].name)} gagne` : 'Fin'}</h1></header>
+      <div class="g-win"><small>Gagnant</small><h1 class="g-title">${pod[0] ? esc(pod[0].name) : '—'}</h1></div>
       <div class="podium">${place(pod[1], 2)}${place(pod[0], 1)}${place(pod[2], 3)}</div>
-      <div class="g-stats">
-        ${stat(e.sharp, 'Connaît le mieux les autres', (v) => `${v} sans faute`)}
-        ${stat(e.hidden, 'Sons les mieux cachés', (v) => `${v} piège${v > 1 ? 's' : ''}`)}
-        ${stat(e.open, 'Le plus prévisible', (v) => `trouvé ${Math.round(v * 100)} % du temps`)}
+      <div class="g-facts">
+        ${fact(e.sharp, 'Connaît le mieux les autres', (v) => `${v} sans faute`)}
+        ${fact(e.hidden, 'Le mieux caché', (v) => `${v} piège${v > 1 ? 's' : ''}`)}
+        ${fact(e.open, 'Le plus prévisible', (v) => `${Math.round(v * 100)} %`)}
       </div>
-      <section class="g-card"><h2>Les sons</h2><ol class="g-history">${(e.history || []).map((h) => `
-        <li>${h.artwork ? `<img src="${esc(h.artwork)}" alt="">` : '<span></span>'}<div><b>${esc(h.title)}</b><small>${esc(h.artist)}</small></div>
-          <span class="g-hist-owners">${h.owners.map((id) => esc(playerById(id).name)).join(', ')}</span></li>`).join('')}</ol></section>
-      <div class="g-actions">${isChef() ? '<button class="btn" id="g-again">Rejouer</button>' : '<p class="g-wait">Le chef peut relancer une partie</p>'}
-        <button class="link-btn" id="g-leave">Quitter</button></div>`;
+      <button class="g-ghost g-more" id="g-more" type="button">Voir les sons</button>
+      <ol class="g-history hidden" id="g-history">${(e.history || []).map((h) => `
+        <li>${h.artwork ? `<img src="${esc(h.artwork)}" alt="">` : '<i></i>'}<div><b>${esc(h.title)}</b><small>${esc(h.artist)}</small></div>
+          <em>${h.owners.map((id) => esc(playerById(id).name)).join(', ')}</em></li>`).join('')}</ol>
+      <div class="g-end-cta">${isChef() ? '<button class="btn" id="g-again">Rejouer</button>' : '<p class="g-wait">Le chef peut relancer</p>'}
+        <button class="g-ghost" id="g-leave" type="button" style="padding-top:0">Quitter</button></div>`;
   }
 
   // Dessine l'écran (sans tout refaire si rien n'a changé, pour ne pas casser la saisie)
@@ -155,10 +145,9 @@
     // En lobby, on ne réécrit pas les champs en cours de saisie
     const html = g.phase === 'lobby' ? lobbyHTML(g) : g.phase === 'round' ? roundHTML(g) : g.phase === 'reveal' ? revealHTML(g) : endHTML(g);
     if (g.phase === 'lobby' && built.startsWith('lobby')) {
-      const keep = { url: $g('#g-url')?.value, q: $g('#g-q')?.value, res: $g('#g-results')?.innerHTML, focus: document.activeElement?.id };
+      const keep = { q: $g('#g-q')?.value, res: $g('#g-results')?.innerHTML, focus: document.activeElement?.id };
       if (built !== 'lobby' + html) {
         $g('#game-inner').innerHTML = html;
-        if (keep.url) $g('#g-url').value = keep.url;
         if (keep.q) { $g('#g-q').value = keep.q; $g('#g-results').innerHTML = keep.res || ''; }
         if (keep.focus && $g('#' + keep.focus)) $g('#' + keep.focus).focus();
       }
@@ -167,7 +156,7 @@
     }
     built = g.phase + html;
     syncAudio();
-    if (g.preparing && g.phase === 'lobby') $g('#game-inner').insertAdjacentHTML('beforeend', '<p class="g-wait">Préparation du premier son…</p>');
+    if (g.preparing && g.phase === 'lobby' && !$g('#g-prep')) $g('#game-inner').insertAdjacentHTML('beforeend', '<p class="g-wait" id="g-prep">…</p>');
   }
   window.renderGame = draw;
 
@@ -179,13 +168,13 @@
         const c = g.current, now = clock.now();
         const cd = $g('#g-cd');
         if (cd) cd.textContent = now < c.startAt ? Math.ceil((c.startAt - now) / 1000) : '';
-        const f = $g('#g-fill');
-        if (f) f.style.width = `${Math.max(0, Math.min(100, ((now - c.startAt) / (c.endsAt - c.startAt)) * 100))}%`;
+        const ring = $g('#g-ring');
+        if (ring) ring.style.width = `${Math.max(0, Math.min(100, ((now - c.startAt) / (c.endsAt - c.startAt)) * 100))}%`;
         if (audio && now > c.endsAt) audio.pause();
       }
       if (g.phase === 'reveal' && g.current && g.current.nextAt) {
-        const n = $g('#g-next-in');
-        if (n) n.textContent = `${g.round >= g.rounds ? 'Résultats' : 'Round suivant'} dans ${Math.max(0, Math.ceil((g.current.nextAt - clock.now()) / 1000))} s`;
+        const t = $g('#g-timer');
+        if (t) t.style.width = `${Math.max(0, Math.min(100, 100 - ((g.current.nextAt - clock.now()) / 9000) * 100))}%`;
       }
     }
     requestAnimationFrame(frame);
@@ -193,27 +182,37 @@
   requestAnimationFrame(frame);
 
   // ── Actions ──
-  document.addEventListener('submit', async (e) => {
-    if (e.target.id !== 'g-import') return;
-    e.preventDefault();
-    const url = $g('#g-url').value.trim();
-    if (!url) return;
-    const b = $g('#g-import-btn');
-    b.disabled = true; b.textContent = '…';
-    socket.emit('game:import', { url }, (r) => {
-      const bb = $g('#g-import-btn');
-      if (bb) { bb.disabled = false; bb.textContent = 'Importer'; }
+  const isUrl = (v) => /^https?:\/\//i.test(v) || /(spotify|deezer|youtu|music\.apple)\./i.test(v);
+  function importLink(url) {
+    const box = $g('#g-results');
+    if (box) box.innerHTML = '<p class="finder-hint">Lecture de la playlist…</p>';
+    socket.emit('game:import', { url: /^https?:/i.test(url) ? url : 'https://' + url }, (r) => {
+      const b = $g('#g-results'); if (b) b.innerHTML = '';
       if (!r || r.error) return toast((r && r.error) || 'Impossible');
-      toast(`${r.label} : ${r.added} sons`);
-      const u = $g('#g-url'); if (u) u.value = '';
+      toast(`+${r.added} sons`);
+      const q = $g('#g-q'); if (q) q.value = '';
     });
+  }
+  document.addEventListener('submit', (e) => {
+    if (e.target.id !== 'g-add') return;
+    e.preventDefault();
+    const v = $g('#g-q').value.trim();
+    if (!v) return;
+    if (isUrl(v)) return importLink(v);
+    const first = $g('#g-results [data-gi]');
+    if (first) first.click();
+  });
+  document.addEventListener('paste', (e) => {
+    if (e.target.id !== 'g-q') return;
+    const v = (e.clipboardData && e.clipboardData.getData('text') || '').trim();
+    if (isUrl(v)) { e.preventDefault(); e.target.value = v; importLink(v); }
   });
   let qt = null, results = [];
   document.addEventListener('input', (e) => {
     if (e.target.id !== 'g-q') return;
     clearTimeout(qt);
     const q = e.target.value.trim();
-    if (q.length < 2) { $g('#g-results').innerHTML = ''; return; }
+    if (q.length < 2 || isUrl(q)) { $g('#g-results').innerHTML = ''; return; }
     qt = setTimeout(async () => {
       try { const r = await fetch(`/api/find?type=track&q=${encodeURIComponent(q)}`); results = r.ok ? await r.json() : []; } catch { results = []; }
       const box = $g('#g-results');
@@ -242,7 +241,8 @@
       const id = pk.dataset.pick;
       picks.has(id) ? picks.delete(id) : picks.add(id);
       pk.classList.toggle('on', picks.has(id));
-      const v = $g('#g-vote'); if (v) v.disabled = !picks.size;
+      const v = $g('#g-vote'); if (v) v.hidden = !picks.size;
+      const h = $g('.g-hint'); if (h) h.textContent = picks.size ? '' : 'Un ou plusieurs';
       return;
     }
     if (t.closest('#g-vote') && picks.size) { socket.emit('game:vote', { picks: [...picks] }); gme.myVote = [...picks]; draw(); return; }
@@ -251,6 +251,7 @@
     if (t.closest('#g-next') || t.closest('#g-skip')) return socket.emit('game:next');
     if (t.closest('#g-again')) return socket.emit('game:lobby');
     if (t.closest('#g-leave')) { location.href = '/'; return; }
+    if (t.closest('#g-more')) { $g('#g-history').classList.toggle('hidden'); $g('#g-more').textContent = $g('#g-history').classList.contains('hidden') ? 'Voir les sons' : 'Masquer'; return; }
     if (t.closest('#g-sound') && audio) { audio.play().then(() => { soundBlocked = false; draw(); }).catch(() => {}); }
   });
 })();
