@@ -2,7 +2,7 @@
 //  Réglages d'une salle — à la création (accueil) et dans la salle (chef)
 //  Peu de mots : chaque réglage tient en un libellé et des choix courts.
 // ─────────────────────────────────────────────────────────────
-const ROOM_DEFAULTS = { name: '', album: null, mode: 'party', continuous: false, countdown: 10, control: 'modos', maxPeople: 0, private: false, showVotes: true };
+const ROOM_DEFAULTS = { name: '', album: null, mode: 'party', continuous: false, countdown: 10, control: 'modos', maxPeople: 0, private: false, showVotes: true, rounds: 10, clip: 20 };
 
 // Recherche d'album en ligne (utilisée aussi par le profil)
 function albumSearch(input, results, onPick) {
@@ -39,10 +39,12 @@ function settingsForm(container, initial, { onChange = () => {}, namePlaceholder
 
   container.innerHTML = `
     <div class="sf">
-      <div class="seg" data-key="mode">
+      <div class="seg three" data-key="mode">
         <button type="button" data-mode="party">Listening party</button>
         <button type="button" data-mode="jukebox">Jukebox</button>
+        <button type="button" data-mode="game">Jeu</button>
       </div>
+      <p class="sf-game-hint sf-game">À qui est ce son ? Chacun apporte sa playlist, à vous de deviner.</p>
 
       <input class="field" data-key="name" maxlength="40" placeholder="${esc(namePlaceholder)}" aria-label="Nom de la salle">
 
@@ -58,7 +60,9 @@ function settingsForm(container, initial, { onChange = () => {}, namePlaceholder
         <label class="sf-row sf-party"><span>Enchaîner</span><span class="switch"><input type="checkbox" data-key="continuous"><i></i></span></label>
         <label class="sf-row sf-party"><span>Notes de chacun</span><span class="switch"><input type="checkbox" data-key="showVotes"><i></i></span></label>
         <div class="sf-row sf-party sf-break"><span>Après les notes</span>${chips('countdown', [[5, '5 s'], [10, '10 s'], [20, '20 s'], [0, 'Manuel']])}</div>
-        <div class="sf-row"><span>Contrôle</span>${chips('control', [['chef', 'Chef'], ['modos', '+ modos'], ['all', 'Tous']])}</div>
+        <div class="sf-row sf-game"><span>Rounds</span>${chips('rounds', [[5, '5'], [10, '10'], [15, '15'], [20, '20']])}</div>
+        <div class="sf-row sf-game"><span>Extrait</span>${chips('clip', [[10, '10 s'], [15, '15 s'], [20, '20 s'], [30, '30 s']])}</div>
+        <div class="sf-row sf-notgame"><span>Contrôle</span>${chips('control', [['chef', 'Chef'], ['modos', '+ modos'], ['all', 'Tous']])}</div>
         <div class="sf-row"><span>Places</span>${chips('maxPeople', [[4, '4'], [8, '8'], [15, '15'], [0, '∞']])}</div>
         <label class="sf-row"><span>Sur invitation</span><span class="switch"><input type="checkbox" data-key="private"><i></i></span></label>
       </div>
@@ -74,6 +78,8 @@ function settingsForm(container, initial, { onChange = () => {}, namePlaceholder
     container.querySelectorAll('.chips').forEach((g) => g.querySelectorAll('.chip')
       .forEach((c) => c.classList.toggle('on', String(v[g.dataset.key]) === c.dataset.val)));
     container.querySelectorAll('.sf-party').forEach((el) => el.classList.toggle('hidden', v.mode !== 'party'));
+    container.querySelectorAll('.sf-game').forEach((el) => el.classList.toggle('hidden', v.mode !== 'game'));
+    container.querySelectorAll('.sf-notgame').forEach((el) => el.classList.toggle('hidden', v.mode === 'game'));
     $c('.sf-break').classList.toggle('hidden', v.mode !== 'party' || v.continuous);
     // Album choisi : sa pochette remplace le champ de recherche
     const a = v.album;

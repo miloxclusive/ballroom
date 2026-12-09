@@ -15,7 +15,8 @@ const { getAuth } = require('firebase-admin/auth');
 const { profileRoutes, roomIdentity, cleanAlbum } = require('./profiles');
 const songs = require('./songs');
 const { friendRoutes, areFriends } = require('./friends');
-const { ytRoutes } = require('./yt');                     // reconnaître une musique (clip, audio, SoundCloud…)
+const { ytRoutes } = require('./yt');
+const { createGame } = require('./game');                     // reconnaître une musique (clip, audio, SoundCloud…)
 
 // Une erreur imprévue ne doit jamais faire tomber le serveur (et couper toutes les soirées)
 process.on('unhandledRejection', (e) => console.warn('Erreur :', e && e.message));
@@ -79,13 +80,17 @@ const DEFAULT_SETTINGS = {
   maxPeople: 0,        // nombre max de personnes (0 = pas de limite)
   private: false,      // salle sur invitation : le chef accepte chaque nouvel arrivant
   showVotes: true,     // listening party : voir la note de chacun une fois que tout le monde a noté
+  rounds: 10,          // mode jeu : nombre de rounds
+  clip: 20,            // mode jeu : durée de l'extrait (s)
 };
 function cleanSettings(x, base = DEFAULT_SETTINGS) {
   const out = { ...base };
   if (!x || typeof x !== 'object') return out;
   if (x.name !== undefined) out.name = clean(x.name, 40);
   if (x.album !== undefined) out.album = cleanAlbum(x.album);
-  if (['party', 'jukebox'].includes(x.mode)) out.mode = x.mode;
+  if (['party', 'jukebox', 'game'].includes(x.mode)) out.mode = x.mode;
+  if ([5, 10, 15, 20].includes(Number(x.rounds))) out.rounds = Number(x.rounds);
+  if ([10, 15, 20, 30].includes(Number(x.clip))) out.clip = Number(x.clip);
   if (typeof x.continuous === 'boolean') out.continuous = x.continuous;
   if ([0, 5, 10, 20].includes(Number(x.countdown))) out.countdown = Number(x.countdown);
   if (['chef', 'modos', 'all'].includes(x.control)) out.control = x.control;
@@ -126,6 +131,7 @@ function createRoom(hostToken, settings) {
     invites: new Map(),    // clé d'invitation -> { uid, at } (un ami invité entre direct)
   };
   rooms.set(room.code, room);
+  if (room.settings.mode === 'game') game.ensure(room);
   return room;
 }
 
@@ -345,6 +351,7 @@ function publicState(room) {
     waiting: !!room.waiting,
     pending: [...room.pending.values()].map(({ id, name }) => ({ id, name })),
     votes: revealedVotes(room),
+    game: room.settings.mode === 'game' ? game.publicView(room) : null,
     reviews: [...room.reviews.entries()].map(([t, r]) => {
       const p = room.people.get(t);
       return p ? { id: p.id, name: p.name, avatar: p.avatar || null, color: p.color || null, text: r.text, at: r.at } : null;
@@ -388,6 +395,7 @@ function mainRelease(room) {
   return a ? { key: songs.albumKeyOf(a.artist, a.title), title: a.title, author: a.artist, artwork: a.artwork || null, type: 'album' } : null;
 }
 const broadcast = (room) => io.to(room.code).emit('state', publicState(room));
+const game = createGame(io, broadcast); // mode jeu « À qui est ce son ? »
 
 function can(room, socket, action) {
   const token = room.online.get(socket.id);
@@ -574,6 +582,7 @@ io.on('connection', (socket) => {
 
   // Synchro d'horloge : le client mesure le décalage entre son heure et celle du serveur
   socket.on('time:ping', (_, ack) => typeof ack === 'function' && ack(Date.now()));
+  game.attach(socket, () => room, () => personOf(room, socket));
 
   socket.on('room:create', ({ token, settings } = {}, ack) => {
     if (typeof ack !== 'function' || !token) return;
@@ -732,6 +741,7 @@ io.on('connection', (socket) => {
     if (before.countdown !== room.settings.countdown && room.countdown) { clearCountdown(room); checkCountdown(room); }
     // Si on était en pause de notation et qu'elle n'a plus lieu d'être : on enchaîne
     if (room.phase === 'break' && (room.settings.mode === 'jukebox' || room.settings.continuous)) advance(room);
+    if (room.settings.mode === 'game') { game.ensure(room); cancelStart(room); setPlayback(room, { playing: false }); game.update(room); return; }
     broadcast(room);
   });
 

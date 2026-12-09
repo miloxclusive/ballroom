@@ -158,4 +158,4 @@ async function findAlbum(artist, title) {
   return rel;
 }
 
-module.exports = { findAlbum, identify, norm, parse, cleanTitle, keyOf, albumKeyOf };
+module.exports = { cleanArtist, findAlbum, identify, norm, parse, cleanTitle, keyOf, albumKeyOf };

@@ -71,7 +71,8 @@ const keyOf = (item) => item && `${item.source}:${item.id}`;
 const me = () => state?.members.find((m) => m.id === meId);
 const canControl = () => ['chef', 'modo'].includes(me()?.role);
 const isChef = () => me()?.role === 'chef';
-const isParty = () => state?.settings?.mode !== 'jukebox';
+const isParty = () => state?.settings?.mode === 'party';
+const isGame = () => state?.settings?.mode === 'game';
 const canAdd = () => isChef() || me()?.role === 'modo' || (state?.settings?.mode === 'jukebox' && !!me());
 const isRateable = (item) => isParty() && !!item && (state.rateable || []).includes(keyOf(item));
 
@@ -93,6 +94,8 @@ function duration() {
 // On essaie 2 fois de lancer le son, puis on demande un clic à la personne.
 function sync() {
   if (!joined || !state) return;
+  // Mode jeu : pas de lecteur YouTube/SoundCloud, les extraits sont joués par game.js
+  if (isGame()) { if (active) { active.stop(); active = null; loadedKey = null; } showLayer(null); return; }
   const item = current();
 
   if (!item) {
@@ -272,7 +275,7 @@ $('#gate-room').textContent = CODE;
 let peekedAt = 0, roomMissing = false;
 function renderPeek(p) {
   $('#gate-room').textContent = p.name;
-  $('#gate-album').innerHTML = p.album ? `${esc(p.album.title)} <span>· ${esc(p.album.artist)}</span>` : (p.mode === 'jukebox' ? 'Jukebox' : '');
+  $('#gate-album').innerHTML = p.album ? `${esc(p.album.title)} <span>· ${esc(p.album.artist)}</span>` : (p.mode === 'jukebox' ? 'Jukebox' : p.mode === 'game' ? 'Jeu · À qui est ce son ?' : '');
   if (p.album && p.album.artwork) {
     $('#gate-art').innerHTML = `<img src="${esc(p.album.artwork)}" alt="">`;
     gateBall.stop();
@@ -459,6 +462,8 @@ function render() {
   renderTopbar();
 
   // Phase sur <body> : la mise en page réserve plus de place au panneau de notes / au récap
+  document.body.classList.toggle('game-mode', isGame());
+  if (window.renderGame) window.renderGame();
   document.body.classList.toggle('phase-break', phase === 'break' && party);
   document.body.classList.toggle('phase-end', phase === 'end' && party && !!item);
 
@@ -920,7 +925,7 @@ $('#tray-close').addEventListener('click', () => {
 });
 
 // ══════════════ Barre du haut + réglages de la salle ══════════════
-const MODE_LABEL = { party: 'Listening party', jukebox: 'Jukebox' };
+const MODE_LABEL = { party: 'Listening party', jukebox: 'Jukebox', game: 'Jeu · À qui est ce son ?' };
 let roomForm = null;
 function renderTopbar() {
   const st = state.settings;
