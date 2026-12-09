@@ -51,16 +51,19 @@
     const ready = g.players.filter((p) => p.count > 0 && p.online).length;
     const mine = (g.players.find((p) => p.id === meId) || {}).count || 0;
     return `
-      <h1 class="g-title">À qui est ce son ?</h1>
-      <p class="g-sub">Chacun apporte ses sons. Devine à qui ils sont.</p>
+      <h1 class="g-title">Guess Who?</h1>
+      <button class="g-rules-btn" id="g-rules" type="button">Règles</button>
       <div class="g-mine">${mine}</div>
       <p class="g-mine-label">${mine ? `son${mine > 1 ? 's' : ''} · secret${mine > 1 ? 's' : ''}` : 'Ajoute tes sons'}</p>
       <form class="g-add" id="g-add" autocomplete="off">
-        <input class="field" id="g-q" placeholder="Lien de playlist ou nom d’un son">
+        <div class="g-field">
+          <input class="field" id="g-q" placeholder="Colle une playlist ou cherche un son">
+          <button class="g-go-link" id="g-go-link" type="submit" hidden>Importer</button>
+        </div>
         <div class="g-results" id="g-results"></div>
       </form>
       ${gme.sources.length ? `<div class="g-chips">${gme.sources.map((s) => `
-        <span class="g-chip"><span>${esc(s.id === 'hand' ? 'À la main' : s.platform)}</span><b>${s.count}</b><button type="button" data-src="${esc(s.id)}" aria-label="Retirer">×</button></span>`).join('')}</div>` : ''}
+        <span class="g-chip" title="${esc(s.platform)}"><span>${esc(s.id === 'hand' ? 'Ajoutés à la main' : s.label)}</span><b>${s.count}</b><button type="button" data-src="${esc(s.id)}" aria-label="Retirer">×</button></span>`).join('')}</div>` : ''}
       <div class="g-crowd">${g.players.filter((p) => p.online).map((p) => `
         <div class="g-face${p.count ? ' ready' : ''}" title="${esc(p.name)}${p.count ? '' : ' · pas encore de sons'}">${avatarHTML(p)}<small>${esc(p.name)}</small></div>`).join('')}</div>
       <div class="g-cta">
@@ -186,10 +189,12 @@
   function importLink(url) {
     const box = $g('#g-results');
     if (box) box.innerHTML = '<p class="finder-hint">Lecture de la playlist…</p>';
+    const gl = $g('#g-go-link'); if (gl) { gl.disabled = true; gl.textContent = '…'; }
     socket.emit('game:import', { url: /^https?:/i.test(url) ? url : 'https://' + url }, (r) => {
       const b = $g('#g-results'); if (b) b.innerHTML = '';
+      const g2 = $g('#g-go-link'); if (g2) { g2.disabled = false; g2.textContent = 'Importer'; g2.hidden = !!(r && !r.error); }
       if (!r || r.error) return toast((r && r.error) || 'Impossible');
-      toast(`+${r.added} sons`);
+      toast(`${r.label} · ${r.added} sons`);
       const q = $g('#g-q'); if (q) q.value = '';
     });
   }
@@ -212,6 +217,7 @@
     if (e.target.id !== 'g-q') return;
     clearTimeout(qt);
     const q = e.target.value.trim();
+    const gl = $g('#g-go-link'); if (gl) gl.hidden = !isUrl(q);
     if (q.length < 2 || isUrl(q)) { $g('#g-results').innerHTML = ''; return; }
     qt = setTimeout(async () => {
       try { const r = await fetch(`/api/find?type=track&q=${encodeURIComponent(q)}`); results = r.ok ? await r.json() : []; } catch { results = []; }
@@ -248,6 +254,8 @@
     if (t.closest('#g-vote') && picks.size) { socket.emit('game:vote', { picks: [...picks] }); gme.myVote = [...picks]; draw(); return; }
     if (t.closest('#g-start')) return socket.emit('game:start', {}, (r) => r && r.error && toast(r.error));
     if (t.closest('#g-tune')) return openSettings();
+    if (t.closest('#g-rules')) return openSheet('#rules-sheet');
+    if (t.closest('#rules-ok')) return closeSheets();
     if (t.closest('#g-next') || t.closest('#g-skip')) return socket.emit('game:next');
     if (t.closest('#g-again')) return socket.emit('game:lobby');
     if (t.closest('#g-leave')) { location.href = '/'; return; }

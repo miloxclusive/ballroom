@@ -275,7 +275,7 @@ $('#gate-room').textContent = CODE;
 let peekedAt = 0, roomMissing = false;
 function renderPeek(p) {
   $('#gate-room').textContent = p.name;
-  $('#gate-album').innerHTML = p.album ? `${esc(p.album.title)} <span>· ${esc(p.album.artist)}</span>` : (p.mode === 'jukebox' ? 'Jukebox' : p.mode === 'game' ? 'Jeu · À qui est ce son ?' : '');
+  $('#gate-album').innerHTML = p.album ? `${esc(p.album.title)} <span>· ${esc(p.album.artist)}</span>` : (p.mode === 'jukebox' ? 'Jukebox' : p.mode === 'game' ? 'Guess Who?' : '');
   if (p.album && p.album.artwork) {
     $('#gate-art').innerHTML = `<img src="${esc(p.album.artwork)}" alt="">`;
     gateBall.stop();
@@ -925,7 +925,7 @@ $('#tray-close').addEventListener('click', () => {
 });
 
 // ══════════════ Barre du haut + réglages de la salle ══════════════
-const MODE_LABEL = { party: 'Listening party', jukebox: 'Jukebox', game: 'Jeu · À qui est ce son ?' };
+const MODE_LABEL = { party: 'Listening party', jukebox: 'Jukebox', game: 'Guess Who?' };
 let roomForm = null;
 function renderTopbar() {
   const st = state.settings;

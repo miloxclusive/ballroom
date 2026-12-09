@@ -50,12 +50,19 @@ async function importPlaylist(raw) {
   if ((m = url.match(/deezer\.com\/(?:[a-z]{2}\/)?playlist\/(\d+)/i))) {
     const info = await get(`https://api.deezer.com/playlist/${m[1]}`);
     if (!info || info.error) return { error: 'Playlist Deezer introuvable (est-elle publique ?)' };
+    // Deezer renvoie les sons par pages : on suit les pages jusqu'au bout.
+    // Grosse playlist (> 3000 sons) : on prend des pages au hasard, pour ne pas garder que le début.
+    const total = Number(info.nb_tracks) || 0;
+    const PAGE = 100;
+    const pages = Math.ceil(total / PAGE) || 1;
+    let order = [...Array(pages).keys()];
+    if (total > MAX_PER_SOURCE) order = order.sort(() => Math.random() - 0.5).slice(0, Math.ceil(MAX_PER_SOURCE / PAGE));
     const items = [];
-    for (let index = 0; index < MAX_PER_SOURCE; index += 400) {
-      const page = await get(`https://api.deezer.com/playlist/${m[1]}/tracks?limit=400&index=${index}`);
-      const data = page && Array.isArray(page.data) ? page.data : [];
-      data.forEach((t) => { const it = item(t.title_short || t.title, t.artist && t.artist.name); if (it) items.push(it); });
-      if (data.length < 400) break;
+    for (let i = 0; i < order.length; i += 5) {
+      const chunk = await Promise.all(order.slice(i, i + 5).map((p) => get(`https://api.deezer.com/playlist/${m[1]}/tracks?limit=${PAGE}&index=${p * PAGE}`)));
+      for (const page of chunk) {
+        (page && Array.isArray(page.data) ? page.data : []).forEach((t) => { const it = item(t.title_short || t.title, t.artist && t.artist.name); if (it) items.push(it); });
+      }
     }
     return { label: info.title || 'Playlist Deezer', platform: 'Deezer', items };
   }

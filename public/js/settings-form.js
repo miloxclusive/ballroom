@@ -42,9 +42,8 @@ function settingsForm(container, initial, { onChange = () => {}, namePlaceholder
       <div class="seg three" data-key="mode">
         <button type="button" data-mode="party">Listening party</button>
         <button type="button" data-mode="jukebox">Jukebox</button>
-        <button type="button" data-mode="game">Jeu</button>
+        <button type="button" data-mode="game">Guess Who?</button>
       </div>
-      <p class="sf-game-hint sf-game">Chacun ses sons. Devinez à qui ils sont.</p>
 
       <input class="field" data-key="name" maxlength="40" placeholder="${esc(namePlaceholder)}" aria-label="Nom de la salle">
 

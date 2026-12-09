@@ -1138,3 +1138,21 @@ body.game-mode .stage > :not(.game), body.game-mode .queue, body.game-mode #queu
 .g-pod-av .avatar { position: absolute; inset: 0; box-shadow: none; }
 .podium .g-pod-av { background: none !important; }
 .podium .g-pod-av .avatar { box-shadow: none !important; border: 0 !important; margin: 0 !important; transform: none !important; }
+.g-rules-btn { margin-top: 12px; padding: 6px 14px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+.g-rules-btn:hover { color: var(--text); border-color: var(--muted); }
+.g-field { position: relative; }
+.g-field .field { padding-right: 104px; padding-left: 104px; }
+.g-field .field:focus { padding-left: 16px; }
+.g-go-link { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); height: calc(100% - 12px); padding: 0 16px; border-radius: 10px; background: var(--text); color: var(--bg); font-weight: 600; font-size: 13px; }
+.g-go-link[hidden] { display: none; }
+.rules { list-style: none; counter-reset: r; display: grid; gap: 14px; margin: 6px 0 18px; }
+.rules li { counter-increment: r; display: grid; grid-template-columns: 28px 1fr; column-gap: 10px; }
+.rules li::before { content: counter(r); grid-row: span 2; width: 24px; height: 24px; border-radius: 50%; background: var(--surface-2); display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+.rules b { font-weight: 600; }
+.rules span { color: var(--muted); font-size: 13px; }
+.rules-pts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.rules-pts div { padding: 10px 12px; border-radius: 12px; background: var(--surface-2); }
+.rules-pts b { display: block; font-family: var(--display); font-size: 20px; }
+.rules-pts span { color: var(--muted); font-size: 12px; }
+@media (min-width: 701px) { #rules-sheet.sheet.center { top: 50%; left: 50%; right: auto; transform: translate(-50%, -50%); width: min(400px, calc(100vw - 32px)); } }
+.rules-ok { width: 100%; margin-top: 14px; }
