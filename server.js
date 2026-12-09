@@ -13,7 +13,9 @@ const { db } = require('./db');                       // la base de données (pe
 const { FieldValue } = require('firebase-admin/firestore');
 const { getAuth } = require('firebase-admin/auth');
 const { profileRoutes, roomIdentity, cleanAlbum } = require('./profiles');
-const songs = require('./songs');                     // reconnaître une musique (clip, audio, SoundCloud…)
+const songs = require('./songs');
+const { friendRoutes, areFriends } = require('./friends');
+const { ytRoutes } = require('./yt');                     // reconnaître une musique (clip, audio, SoundCloud…)
 
 // Une erreur imprévue ne doit jamais faire tomber le serveur (et couper toutes les soirées)
 process.on('unhandledRejection', (e) => console.warn('Erreur :', e && e.message));
@@ -30,6 +32,11 @@ app.get('/overlay/:code', (req, res) => res.sendFile(path.join(PUBLIC, 'overlay.
 app.get('/u/:uid', (req, res) => res.sendFile(path.join(PUBLIC, 'profile.html')));
 app.use(profileRoutes(db));
 profileRoutes.onChange = (uid) => userNotes.delete(uid); // note modifiée depuis le profil → on relira
+// Amis : on sait qui est en ligne (chaque page ouverte avec un compte rejoint le canal "u:<uid>")
+const isOnline = (uid) => (io.sockets.adapter.rooms.get(`u:${uid}`)?.size || 0) > 0;
+const notify = (uid, ev, data) => io.to(`u:${uid}`).emit(ev, data);
+app.use(friendRoutes(db, { isOnline, notify }));
+app.use(ytRoutes(db)); // chercher un son / un album sans coller de lien
 
 // Petit proxy pour les pochettes (YouTube / SoundCloud) : ça permet au
 // navigateur de lire leurs couleurs (sinon bloqué par sécurité).
@@ -116,6 +123,7 @@ function createRoom(hostToken, settings) {
     reviews: new Map(),    // token -> avis sur l'album (fin d'écoute)
     carryRoles: new Map(), // salle relancée : token -> rôle gardé de la salle d'avant
     relaunchedTo: null,    // code de la nouvelle salle si le chef a relancé
+    invites: new Map(),    // clé d'invitation -> { uid, at } (un ami invité entre direct)
   };
   rooms.set(room.code, room);
   return room;
@@ -334,6 +342,7 @@ function publicState(room) {
     phase: room.phase,
     rateable: [...room.rateable],
     countdown: room.countdown,
+    waiting: !!room.waiting,
     pending: [...room.pending.values()].map(({ id, name }) => ({ id, name })),
     votes: revealedVotes(room),
     reviews: [...room.reviews.entries()].map(([t, r]) => {
@@ -441,6 +450,11 @@ function scItem(x) {
 const albumCache = new Map();
 async function fetchAlbum(ref) {
   if (!ref) return null;
+  // Album choisi dans la recherche (Deezer), joué titre par titre
+  if (ref.source === 'dz' && ref.title) {
+    return { key: songs.albumKeyOf(clean(ref.artist, 80), clean(ref.title, 140)), title: clean(ref.title, 140), author: clean(ref.artist, 80),
+      artwork: ART_HOST.test(String(ref.artwork)) ? String(ref.artwork) : null };
+  }
   let key, url;
   if (ref.source === 'yt' && /^[\w-]{10,64}$/.test(String(ref.list))) {
     key = `yt:list:${ref.list}`;
@@ -474,19 +488,43 @@ function clearCountdown(room) {
   room.timer = null;
   room.countdown = null;
 }
+// ── Départ synchronisé d'un titre ──
+// Avant : le chrono de la salle démarrait tout de suite, pendant que chaque lecteur chargeait encore
+// (2-3 s). Au moment où le son partait, tout le monde sautait en avant pour rattraper → le début
+// du son était coupé. Maintenant : on attend que chacun ait chargé le titre (ou 5 s max), puis
+// tout le monde démarre à 0 au même moment.
+const START_WAIT = 5000;
 function startTrack(room, index) {
   clearCountdown(room);
   room.phase = 'play';
-  setPlayback(room, { index, position: 0, playing: true });
+  setPlayback(room, { index, position: 0, playing: false });
+  holdStart(room);
+}
+function holdStart(room) {
+  if (room.waiting?.timer) clearTimeout(room.waiting.timer);
+  room.waiting = { index: room.index, ready: new Set(), timer: setTimeout(() => releaseStart(room), START_WAIT) };
+}
+function releaseStart(room) {
+  if (!room.waiting) return;
+  clearTimeout(room.waiting.timer);
+  room.waiting = null;
+  setPlayback(room, { playing: true, position: 0 });
+  room.updatedAt = Date.now() + 300; // petite marge : le signal arrive chez tout le monde avant le départ
+  broadcast(room);
+}
+function cancelStart(room) {
+  if (room.waiting?.timer) clearTimeout(room.waiting.timer);
+  room.waiting = null;
 }
 // Titre suivant, ou fin de la file
 function advance(room) {
   clearCountdown(room);
   if (room.index < room.queue.length - 1) startTrack(room, room.index + 1);
-  else { room.phase = 'end'; setPlayback(room, { playing: false, position: 0 }); }
+  else { cancelStart(room); room.phase = 'end'; setPlayback(room, { playing: false, position: 0 }); }
 }
 // Le titre en cours est fini (ou passé) : en listening party il devient notable
 function finishTrack(room) {
+  cancelStart(room);
   const item = room.queue[room.index];
   if (!item) return;
   const party = room.settings.mode === 'party';
@@ -543,7 +581,7 @@ io.on('connection', (socket) => {
     ack({ code: r.code });
   });
 
-  socket.on('room:join', ({ code, name, token } = {}, ack) => {
+  socket.on('room:join', ({ code, name, token, invite } = {}, ack) => {
     if (typeof ack !== 'function') return;
     const r = rooms.get(clean(code, 5).toUpperCase());
     if (!r) return ack({ error: "Cette salle n'existe pas (ou plus)." });
@@ -559,6 +597,9 @@ io.on('connection', (socket) => {
     if (!isHost && !onlineTokens.has(token) && r.settings.maxPeople && onlineTokens.size >= r.settings.maxPeople) {
       return ack({ error: `La salle est pleine (${r.settings.maxPeople} personnes max).` });
     }
+    // Invité par un ami : il entre direct
+    const inv = invite && r.invites.get(String(invite));
+    if (inv && Date.now() - inv.at < 6 * 3600 * 1000) r.admitted.add(token);
     // Salle sur invitation : les nouveaux attendent l'accord du chef
     if (!person && !isHost && r.settings.private && !r.admitted.has(token)) {
       const prev = r.pending.get(token);
@@ -620,13 +661,17 @@ io.on('connection', (socket) => {
 
   socket.on('player:play', control(() => {
     if (!room.queue.length) return;
-    if (room.phase === 'play') setPlayback(room, { playing: true });
+    if (room.phase === 'play' && room.waiting) return;
+    // Premier lancement d'un titre (au tout début) : départ synchronisé aussi
+    if (room.phase === 'play' && !room.playing && currentPosition(room) < 1) holdStart(room);
+    else if (room.phase === 'play') setPlayback(room, { playing: true });
     else if (room.index < room.queue.length - 1) advance(room); // pendant la pause : "lecture" = on lance la suite
   }));
-  socket.on('player:pause', control(() => { if (room.phase === 'play') setPlayback(room, { playing: false }); }));
+  socket.on('player:pause', control(() => { if (room.phase === 'play') { cancelStart(room); setPlayback(room, { playing: false }); } }));
   socket.on('player:seek', control(({ position }) => {
     const p = Number(position);
     if (!Number.isFinite(p) || room.phase !== 'play') return;
+    if (room.waiting) { cancelStart(room); setPlayback(room, { position: p, playing: true }); return; }
     setPlayback(room, { position: p });
   }));
   socket.on('player:jump', control(({ index }) => {
@@ -660,6 +705,14 @@ io.on('connection', (socket) => {
   }));
 
   // Fin de morceau : n'importe quel client peut le signaler, on n'avance qu'une fois
+  // Ce lecteur a chargé le titre et attend le départ
+  socket.on('track:ready', ({ index } = {}) => {
+    if (!room || !room.waiting || index !== room.waiting.index) return;
+    room.waiting.ready.add(room.online.get(socket.id));
+    const online = new Set(room.online.values());
+    if ([...online].every((t) => room.waiting.ready.has(t))) releaseStart(room);
+  });
+
   socket.on('track:ended', ({ index } = {}) => {
     if (!room || index !== room.index || !room.playing || room.phase !== 'play') return;
     const item = room.queue[room.index];
@@ -880,6 +933,44 @@ io.on('connection', (socket) => {
     io.to(room.code).emit('relaunch', { code: r.code, by: me.name });
     broadcast(room);
     done({ code: r.code });
+  });
+
+  // ── Présence : une page ouverte avec un compte = "en ligne" pour ses amis ──
+  socket.on('presence:hello', async ({ idToken } = {}, ack) => {
+    const done = (x) => typeof ack === 'function' && ack(x);
+    try {
+      const { uid } = await getAuth().verifyIdToken(String(idToken || ''));
+      socket.data.presenceUid = uid;
+      socket.join(`u:${uid}`);
+      let requests = 0;
+      if (db) {
+        const snap = await db.collection('friendships').where('users', 'array-contains', uid).limit(500).get();
+        requests = snap.docs.filter((d) => d.data().status === 'pending' && d.data().from !== uid).length;
+      }
+      done({ ok: true, requests });
+    } catch { done({ error: 'Connexion impossible' }); }
+  });
+
+  // ── Inviter un ami dans la salle (sans se passer le code) ──
+  socket.on('friend:invite', async ({ uid } = {}, ack) => {
+    const done = (x) => typeof ack === 'function' && ack(x);
+    const me = personOf(room, socket);
+    const myUid = socket.data.uid;
+    if (!room || !me || !myUid) return done({ error: 'Connecte-toi pour inviter tes amis' });
+    const to = String(uid || '').slice(0, 128);
+    try {
+      if (!(await areFriends(db, myUid, to))) return done({ error: 'Vous n’êtes pas amis' });
+      const key = crypto.randomBytes(6).toString('hex');
+      room.invites.set(key, { uid: to, at: Date.now() });
+      const chef = [...room.people.values()].find((p) => p.role === 'chef');
+      io.to(`u:${to}`).emit('invite', {
+        code: room.code, key,
+        from: { name: me.name, avatar: me.avatar || null },
+        room: room.settings.name || (chef ? `Salle de ${chef.name}` : 'Salle'),
+        album: room.settings.mode === 'party' && room.settings.album ? room.settings.album : null,
+      });
+      done({ ok: true, online: isOnline(to) });
+    } catch (e) { done({ error: 'Invitation impossible' }); }
   });
 
   // ── Compte : rattacher ce navigateur (invité) à un compte Google ──

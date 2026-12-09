@@ -74,7 +74,8 @@ function render() {
       ${links.length ? `<div class="p-links">${links.map(([k, label, url]) =>
         `<a href="${esc(url(p.links[k]))}" target="_blank" rel="noopener nofollow" title="${label} · @${esc(p.links[k])}" aria-label="${label}">${ICON[k]}</a>`).join('')}</div>` : ''}
       <p class="p-meta">${[since(p.since) && `Depuis ${since(p.since)}`, s.taste].filter(Boolean).map(esc).join(' · ')}</p>
-      ${mine ? `<div class="p-actions"><button class="btn ghost small" id="edit-btn">Modifier</button><button class="link-btn" id="logout-btn">Se déconnecter</button></div>` : ''}
+      ${mine ? `<div class="p-actions"><button class="btn ghost small" id="edit-btn">Modifier</button><button class="link-btn" id="logout-btn">Se déconnecter</button></div>`
+        : window.ballroomAuth && window.ballroomAuth.user ? `<div class="p-actions">${friendBtn(p.friend)}</div>` : ''}
     </section>
 
     ${p.nowAlbum ? `
@@ -124,18 +125,13 @@ function render() {
       <div class="p-albums">${s.albums.map((a) => poster(a)).join('')}</div>
     </section>` : ''}
 
-    ${s.top.length ? `
-    <section class="p-block">
-      <h2>Coups de cœur</h2>
-      <ol class="p-top">
-        ${s.top.map((t) => `<li><span class="q-art">${cover(t)}</span>
-          <div class="q-text"><div class="q-title">${esc(t.title)}</div><div class="q-author">${esc(t.author)}</div></div><span class="p-five">${fmtAvg(t.value)} ${STAR}</span></li>`).join('')}
-      </ol>
-    </section>` : ''}
-
     ${!s.count ? `<p class="p-empty">Aucune note pour l’instant.</p>` : ''}
     `}
+    ${mine ? `<section class="p-block" id="amis"><h2>Amis</h2><div id="friends-box"><p class="p-empty">…</p></div></section>` : ''}
   `;
+  const fb = $('#friend-btn');
+  if (fb) fb.addEventListener('click', onFriendBtn);
+  if (mine) loadFriends();
   document.querySelectorAll('[data-rel]').forEach((b) => b.addEventListener('click', () => openRelease(b.dataset.rel)));
   if (mine) {
     $('#edit-btn').addEventListener('click', openEdit);
@@ -469,3 +465,79 @@ async function openRelease(key) {
   }
 }
 $('#release-close').addEventListener('click', closeAll);
+
+
+// ══════════ Amis ══════════
+function friendBtn(st) {
+  const label = { friends: 'Amis ✓', sent: 'Demande envoyée', received: 'Accepter la demande' }[st] || 'Ajouter en ami';
+  return `<button class="btn small${st === 'friends' || st === 'sent' ? ' ghost' : ''}" id="friend-btn" data-st="${st || 'none'}">${label}</button>`;
+}
+async function friendCall(uid, method) {
+  const r = await fetch(`/api/friends/${encodeURIComponent(uid)}`, { method, headers: await authHeader() });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'Erreur');
+  return j.status;
+}
+async function onFriendBtn() {
+  const b = $('#friend-btn');
+  const st = b.dataset.st;
+  if (st === 'friends' && !confirm(`Retirer ${profile.name} de tes amis ?`)) return;
+  b.disabled = true;
+  try {
+    profile.friend = await friendCall(UID, st === 'friends' || st === 'sent' ? 'DELETE' : 'POST');
+    b.outerHTML = friendBtn(profile.friend);
+    $('#friend-btn').addEventListener('click', onFriendBtn);
+    if (profile.friend === 'sent') toast('Demande envoyée');
+    if (profile.friend === 'friends' && st === 'received') toast('Vous êtes amis');
+  } catch (e) { toast(e.message); b.disabled = false; }
+}
+const avatarMini = (f) => `<span class="avatar">${f.photo ? `<img src="${esc(f.photo)}" alt="" referrerpolicy="no-referrer">` : esc((f.name || '?').slice(0, 1).toUpperCase())}${f.online ? '<i class="online-dot"></i>' : ''}</span>`;
+async function loadFriends() {
+  const box = $('#friends-box');
+  if (!box) return;
+  let d = { friends: [], received: [], sent: [] };
+  try {
+    const r = await fetch('/api/friends', { headers: await authHeader() });
+    if (r.ok) d = await r.json();
+  } catch {}
+  box.innerHTML = `
+    <div class="friend-search">
+      <input class="field" id="friend-q" placeholder="Ajouter un ami (pseudo)" autocomplete="off">
+      <div id="friend-results"></div>
+    </div>
+    ${d.received.length ? `<div class="friend-group"><small>Demandes</small>${d.received.map((f) => `
+      <div class="friend-row">${avatarMini(f)}<b><a href="/u/${encodeURIComponent(f.uid)}">${esc(f.name)}</a></b>
+        <button class="btn ghost small" data-no="${esc(f.uid)}">Refuser</button><button class="btn small" data-yes="${esc(f.uid)}">Accepter</button></div>`).join('')}</div>` : ''}
+    ${d.friends.length ? `<div class="friend-grid">${d.friends.map((f) => `
+      <a class="friend-tile" href="/u/${encodeURIComponent(f.uid)}">${avatarMini(f)}<span>${esc(f.name)}</span></a>`).join('')}</div>`
+      : `<p class="p-empty">Pas encore d’amis. Cherche leur pseudo, ou ajoute-les depuis leur profil.</p>`}
+    ${d.sent.length ? `<p class="friend-sent">En attente : ${d.sent.map((f) => esc(f.name)).join(', ')}</p>` : ''}`;
+  if (window.ballroomPresence) { window.ballroomPresence.requests = d.received.length; }
+  box.querySelectorAll('[data-yes],[data-no]').forEach((b) => b.addEventListener('click', async () => {
+    b.disabled = true;
+    try { await friendCall(b.dataset.yes || b.dataset.no, b.dataset.yes ? 'POST' : 'DELETE'); } catch (e) { toast(e.message); }
+    loadFriends();
+  }));
+  let t;
+  $('#friend-q').addEventListener('input', (e) => {
+    clearTimeout(t);
+    const q = e.target.value.trim();
+    if (q.length < 2) { $('#friend-results').innerHTML = ''; return; }
+    t = setTimeout(async () => {
+      let list = [];
+      try { const r = await fetch(`/api/users-search?q=${encodeURIComponent(q)}`, { headers: await authHeader() }); if (r.ok) list = await r.json(); } catch {}
+      const known = new Set([...d.friends, ...d.sent, ...d.received].map((f) => f.uid));
+      $('#friend-results').innerHTML = list.length ? list.map((f) => `
+        <div class="friend-row">${avatarMini(f)}<b><a href="/u/${encodeURIComponent(f.uid)}">${esc(f.name)}</a></b>
+          ${known.has(f.uid) ? '<small>Déjà ajouté</small>' : `<button class="btn small" data-add="${esc(f.uid)}">Ajouter</button>`}</div>`).join('')
+        : '<p class="p-empty">Personne avec ce pseudo</p>';
+      $('#friend-results').querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', async () => {
+        b.disabled = true;
+        try { await friendCall(b.dataset.add, 'POST'); b.textContent = 'Envoyée'; d.sent.push({ uid: b.dataset.add, name: b.closest('.friend-row').querySelector('b').textContent }); }
+        catch (er) { toast(er.message); b.disabled = false; }
+      }));
+    }, 250);
+  });
+  if (location.hash === '#amis') $('#amis').scrollIntoView({ behavior: 'smooth' });
+}
+window.addEventListener('ballroom:friends', () => { if (isMine()) loadFriends(); });

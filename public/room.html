@@ -158,9 +158,16 @@
       </button>
     </div>
     <form class="add-form hidden" id="add-form" autocomplete="off">
-      <input class="field" id="add-input" placeholder="Lien SoundCloud ou YouTube">
+      <input class="field" id="add-input" placeholder="Cherche un son, un album… ou colle un lien">
       <button class="btn" type="submit" id="add-btn">Ajouter</button>
     </form>
+    <div class="finder hidden" id="finder">
+      <div class="finder-bar">
+        <div class="seg small" id="find-type"><button type="button" data-t="track" class="on">Sons</button><button type="button" data-t="album">Albums</button></div>
+        <div class="seg small" id="find-clip"><button type="button" data-c="0" class="on">Audio</button><button type="button" data-c="1">Clip</button></div>
+      </div>
+      <div class="finder-results" id="finder-results"></div>
+    </div>
     <ol id="queue"></ol>
   </section>
 </main>
@@ -194,6 +201,10 @@
   <div id="pending"></div>
   <h3 id="members-title">Membres</h3>
   <div id="members"></div>
+  <div class="invite-friends hidden" id="invite-friends">
+    <h3>Inviter des amis</h3>
+    <div class="invite-list" id="invite-list"></div>
+  </div>
 </div>
 
 <!-- Menu perso (clic sur sa photo) -->
@@ -244,5 +255,6 @@
 <script src="/js/room.js"></script>
 <script type="module" src="/js/auth.js"></script>
 <script src="/js/account.js"></script>
+<script src="/js/presence.js"></script>
 </body>
 </html>

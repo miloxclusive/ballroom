@@ -57,6 +57,7 @@
 <script type="module" src="/js/auth.js"></script>
 <script src="/js/account.js"></script>
 <script src="/js/settings-form.js"></script>
+<script src="/js/presence.js"></script>
 <script>
   const $ = (s) => document.querySelector(s);
   const ball = createBall($('#ball'), { rows: 18, cols: 36, speed: 0.3 });
@@ -100,6 +101,15 @@
     $('#home-avatar').innerHTML = p.photo ? `<img src="${esc(p.photo)}" alt="" referrerpolicy="no-referrer" onerror="this.replaceWith('${esc(initials(p.name))}')">` : esc(initials(p.name));
   });
   $('#home-login').addEventListener('click', () => window.ballroomAccount.signIn());
+  // Demandes d'ami en attente : pastille sur son compte
+  window.addEventListener('ballroom:friends', () => {
+    const n = (window.ballroomPresence && window.ballroomPresence.requests) || 0;
+    let dot = document.querySelector('#home-me .req-dot');
+    if (!n) { if (dot) dot.remove(); return; }
+    if (!dot) { dot = document.createElement('span'); dot.className = 'req-dot'; $('#home-me').appendChild(dot); }
+    dot.textContent = n;
+    $('#home-me').href = $('#home-me').href.split('#')[0] + '#amis';
+  });
 
   // ── Ouvrir sa salle : d'abord les réglages, ensuite le code ──
   let form = null;

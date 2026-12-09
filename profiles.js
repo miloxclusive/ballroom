@@ -10,6 +10,7 @@ const express = require('express');
 const { getAuth } = require('firebase-admin/auth');
 const { FieldValue } = require('firebase-admin/firestore');
 const songs = require('./songs');
+const { friendStatus } = require('./friends');
 
 const clean = (s, max) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, max);
 const PHOTO = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
@@ -321,8 +322,9 @@ function profileRoutes(db) {
       const u = publicUser(uid, snap.data());
       const viewer = await whoIs(req);
       const owner = !!viewer && viewer.uid === uid;
+      const friend = viewer && !owner ? await friendStatus(db, viewer.uid, uid) : 'none';
       // Notes privées : seul le propriétaire voit ses stats
-      if (!u.showRatings && !owner) return res.json({ ...u, stats: null, owner });
+      if (!u.showRatings && !owner) return res.json({ ...u, stats: null, owner, friend });
       const [rs, rv] = await Promise.all([
         db.collection('ratings').where('uid', '==', uid).limit(3000).get(),
         db.collection('reviews').where('uid', '==', uid).limit(500).get(),
@@ -333,7 +335,7 @@ function profileRoutes(db) {
       rv.docs.forEach((d) => { const r = d.data(); if (r.text) reviews[r.albumKey] = { text: r.text, at: ts(r.updatedAt) || 0 }; });
       for (const a of stats.albums) if (reviews[a.key]) a.review = reviews[a.key].text;
       for (const a of stats.recent) if (reviews[a.key]) a.review = reviews[a.key].text;
-      res.json({ ...u, owner, stats });
+      res.json({ ...u, owner, friend, stats });
     } catch (e) {
       console.warn('Profil illisible :', e.message);
       res.status(500).json({ error: 'Erreur de lecture du profil' });

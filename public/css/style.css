@@ -994,3 +994,38 @@ body.end-open .reactions, body.end-open .tray { display: none !important; }
 .pod-1 .pod-art { max-width: 148px; }
 .podium { max-width: 520px; margin: 0 auto; }
 @media (max-width: 520px) { .pod-1 .pod-step { height: 60px; } .pod-2 .pod-step { height: 42px; } .pod-3 .pod-step { height: 30px; } }
+
+/* ══════════ v10 : amis ══════════ */
+.invite-card { position: fixed; left: 50%; bottom: max(20px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 150;
+  display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 16px; border-radius: 16px; background: var(--surface-2); border: 1px solid var(--line);
+  box-shadow: 0 20px 50px rgba(0,0,0,.55); width: max-content; max-width: calc(100vw - 24px); animation: toastIn .25s ease; }
+.invite-text { min-width: 0; margin-right: 4px; }
+.invite-text b { display: block; font-size: 14px; }
+.invite-text small { display: block; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.home-me { position: relative; }
+.req-dot { position: absolute; top: -2px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 99px; background: var(--accent); color: var(--accent-ink); font-size: 10px; font-weight: 700; display: grid; place-items: center; }
+.friend-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
+.friend-row .avatar { position: relative; flex: none; }
+.friend-row b { flex: 1; min-width: 0; font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.friend-row small { color: var(--muted); font-size: 12px; }
+.online-dot { position: absolute; right: -1px; bottom: -1px; width: 10px; height: 10px; border-radius: 50%; background: #3ecf7a; box-shadow: 0 0 0 2px var(--bg); }
+.invite-list { margin-top: 6px; }
+.invite-list .btn.done { opacity: .6; pointer-events: none; }
+.avatar:has(.online-dot) { overflow: visible; }
+.avatar:has(.online-dot) img { border-radius: 50%; }
+
+/* v10 : recherche sans lien */
+.finder { margin: -4px 0 12px; padding: 8px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
+.finder-bar { display: flex; gap: 8px; justify-content: space-between; margin-bottom: 6px; }
+.seg.small { padding: 3px; border-radius: 10px; }
+.seg.small button { padding: 5px 12px; font-size: 12px; border-radius: 8px; }
+.finder-results { max-height: 46dvh; overflow-y: auto; }
+.find-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px; border-radius: 10px; text-align: left; color: inherit; }
+.find-row:hover { background: var(--surface-2); }
+.find-row .q-text { flex: 1; min-width: 0; }
+.find-row .q-title, .find-row .q-author { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.find-add { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); font-weight: 600; flex: none; }
+.find-row.done .find-add { background: var(--accent); color: var(--accent-ink); }
+.find-row.busy { opacity: .6; }
+.finder-hint { color: var(--muted); font-size: 13px; padding: 10px 6px; }
+.empty-add.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }

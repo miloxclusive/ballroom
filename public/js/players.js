@@ -38,6 +38,7 @@ const YTP = {
     else this.player.cueVideoById({ videoId: item.id, startSeconds: start });
   },
   play() { this.player.playVideo(); },
+  mute(on) { try { on ? this.player.mute() : this.player.unMute(); } catch {} },
   pause() { this.player.pauseVideo(); },
   stop() { try { this.player.stopVideo(); } catch {} this.id = null; },
   seek(sec) {
@@ -122,6 +123,7 @@ const SCP = {
     });
   },
   play() { this.widget.play(); },
+  mute(on) { try { this.widget.setVolume(on ? 0 : 100); } catch {} },
   pause() { this.widget.pause(); },
   stop() { try { this.widget.pause(); } catch {} this.id = null; this.st = 'idle'; },
   seek(sec) {

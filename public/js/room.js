@@ -19,6 +19,7 @@ let seekLead = 0.15;     // petite avance pour compenser le temps de chargement 
 let playTries = 0;       // tentatives de lancement automatique sur ce titre
 let lastPlayTry = 0;
 let loadAt = 0;
+let preloading = false, readySent = false, muted = false, wasWaiting = false; // départ synchronisé d'un titre
 let needsGesture = false; // le navigateur exige un clic sur le lecteur avant de jouer du son
 let blockedKey = null;   // titre que ce navigateur n'arrive pas à lire
 let myIssue = null;
@@ -108,6 +109,9 @@ function sync() {
 
   // Nouveau titre (ou changement de plateforme)
   if (keyOf(item) !== loadedKey) {
+    preloading = !!state.waiting;
+    readySent = false;
+    muted = preloading;
     if (active && active !== be) active.stop();
     active = be;
     loadedKey = keyOf(item);
@@ -117,7 +121,9 @@ function sync() {
     setIssue(null);
     renderBlocked();
     showLayer(item.source);
-    be.load(item, target, state.playing);
+    // Départ synchronisé : on charge le son en silence pour qu'il soit prêt, puis on attend le top départ
+    if (preloading) be.mute(true);
+    be.load(item, preloading ? 0 : target, state.playing || preloading);
     lastSeekAt = Date.now();
     lastPlayTry = Date.now();
     return;
@@ -126,6 +132,29 @@ function sync() {
 
   be.poll();
   const st = be.status();
+
+  // En attente du départ : dès que le son a chargé, on le met en pause à 0 et on prévient la salle
+  if (state.waiting && !wasWaiting) readySent = false; // nouveau départ (même titre relancé depuis le début)
+  wasWaiting = !!state.waiting;
+  if (state.waiting) {
+    // Titre juste "posé" (jamais lancé) : on le lance en silence pour qu'il charge vraiment
+    if (!readySent && !preloading && st !== 'paused' && st !== 'playing') {
+      be.mute(true); muted = true;
+      be.play();
+      preloading = true;
+      loadAt = Date.now();
+    }
+    if (preloading && (st === 'playing' || Date.now() - loadAt > 4500)) {
+      be.pause();
+      be.seek(0);
+      preloading = false;
+    }
+    if (!preloading && !readySent) { readySent = true; socket.emit('track:ready', { index: state.index }); }
+    if (!preloading && st === 'playing') be.pause();
+    return;
+  }
+  if (muted) { be.mute(false); muted = false; }
+  if (preloading) preloading = false;
 
   if (state.playing) {
     if (st === 'playing') {
@@ -307,7 +336,7 @@ $('#gate-form').addEventListener('submit', (e) => {
 });
 
 function emitJoin() {
-  socket.emit('room:join', { code: CODE, name: store.get('ballroom:name'), token: getToken() }, (res) => {
+  socket.emit('room:join', { code: CODE, name: store.get('ballroom:name'), token: getToken(), invite: new URLSearchParams(location.search).get('i') || undefined }, (res) => {
     joining = false;
     if (res.pending) {
       joining = true; // on reste en attente
@@ -380,14 +409,16 @@ function render() {
   empty.classList.toggle('hidden', !!item);
   const plan = party ? state.settings.album : null;
   $('#empty-text').innerHTML = canAdd()
-    ? (plan ? `Colle le lien de <b>${esc(plan.title)}</b>` : party ? 'Colle le lien d’un album' : 'Ajoute un son')
+    ? (plan ? `<b>${esc(plan.title)}</b>${plan.artist ? ` · ${esc(plan.artist)}` : ''}` : party ? 'Cherche un album' : 'Ajoute un son')
     : (party ? 'Le chef prépare l’album' : 'En attente du premier son');
   // Raccourcis pour trouver le lien de l'album prévu
   const q = plan ? encodeURIComponent(`${plan.title} ${plan.artist}`) : '';
   $('#empty-links').classList.toggle('hidden', !canAdd());
-  $('#empty-links').innerHTML = `<button type="button" class="empty-add" id="empty-add">+ Ajouter</button>` + (plan ? `
-    <a href="https://music.youtube.com/search?q=${q}" target="_blank" rel="noopener">YouTube Music ↗</a>
-    <a href="https://soundcloud.com/search/albums?q=${q}" target="_blank" rel="noopener">SoundCloud ↗</a>` : '');
+  const ea = $('#empty-links');
+  const html = plan
+    ? `<button type="button" class="empty-add primary" id="empty-album">Lancer l’album</button><button type="button" class="empty-add" id="empty-add">Autre chose</button>`
+    : `<button type="button" class="empty-add" id="empty-add">+ Ajouter</button>`;
+  if (ea.dataset.html !== html) { ea.innerHTML = html; ea.dataset.html = html; }
 
   // Titre affiché : en fin d'écoute, l'album ; sinon le titre en cours
   const album = item?.album;
@@ -420,7 +451,7 @@ function render() {
   hint.textContent = chef ? `${chef.name} aux commandes` : '';
 
   $('#add-form').classList.toggle('hidden', !canAdd());
-  $('#add-input').placeholder = party ? 'Lien d’album, playlist ou titre' : 'Ajoute un son (SoundCloud, YouTube)';
+  $('#add-input').placeholder = party ? 'Cherche un album, un son… ou colle un lien' : 'Cherche un son… ou colle un lien';
   $('#reactions').classList.toggle('hidden', !item || !joined);
   $('#queue').classList.toggle('is-playing', !!state.playing);
   $('#clear-btn').classList.toggle('hidden', !isChef() || !state.queue.length);
@@ -627,7 +658,12 @@ $('#add-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const input = $('#add-input'), btn = $('#add-btn');
   const { videoIds, playlists, soundcloud } = parseLinks(input.value);
-  if (!videoIds.length && !playlists.length && !soundcloud.length) return toast('Lien SoundCloud ou YouTube');
+  if (!videoIds.length && !playlists.length && !soundcloud.length) {
+    // Pas un lien : on lance la recherche (et Entrée prend le 1er résultat)
+    const first = $('#finder-results .find-row');
+    if (first) return first.click();
+    return runFind(true);
+  }
   btn.disabled = true; btn.textContent = '…';
   try {
     const items = videoIds.map((id) => ({ source: 'yt', id }));
@@ -670,7 +706,7 @@ function closeSheets() {
 }
 $('#scrim').addEventListener('click', closeSheets);
 document.addEventListener('keydown', (e) => e.key === 'Escape' && closeSheets());
-$('#avatars').addEventListener('click', () => openSheet('#members-sheet'));
+$('#avatars').addEventListener('click', () => { openSheet('#members-sheet'); loadInviteList(); });
 $('#me-btn').addEventListener('click', () => openSheet('#menu-sheet'));
 
 $('#pending').addEventListener('click', (e) => {
@@ -1206,4 +1242,137 @@ socket.on('relaunch', ({ code, by } = {}) => {
   $('#relaunch-card').classList.remove('hidden');
   $('#relaunch-yes').onclick = () => { location.href = '/r/' + code; };
   $('#relaunch-no').onclick = () => $('#relaunch-card').classList.add('hidden');
+});
+
+
+// ══════════════ Inviter ses amis (sans se passer le code) ══════════════
+const invited = new Set();
+async function loadInviteList() {
+  const a = account();
+  $('#invite-friends').classList.toggle('hidden', !a || a.offline);
+  if (!a || a.offline) return;
+  $('#invite-list').innerHTML = '<p class="sheet-hint">…</p>';
+  let data = { friends: [] };
+  try {
+    const t = await window.ballroomAuth.getIdToken();
+    const r = await fetch('/api/friends', { headers: { Authorization: `Bearer ${t}` } });
+    if (r.ok) data = await r.json();
+  } catch {}
+  const inRoom = new Set((state?.members || []).map((m) => m.uid).filter(Boolean));
+  const list = (data.friends || []).filter((f) => !inRoom.has(f.uid));
+  $('#invite-list').innerHTML = list.length
+    ? list.map((f) => `<div class="friend-row">
+        <span class="avatar">${f.photo ? `<img src="${esc(f.photo)}" alt="" referrerpolicy="no-referrer">` : esc(initials(f.name))}${f.online ? '<i class="online-dot"></i>' : ''}</span>
+        <b>${esc(f.name)}</b>${f.online
+          ? `<button class="btn small${invited.has(f.uid) ? ' done' : ''}" data-invite="${esc(f.uid)}" type="button">${invited.has(f.uid) ? 'Invité' : 'Inviter'}</button>`
+          : '<small>Hors ligne</small>'}
+      </div>`).join('')
+    : `<p class="sheet-hint">${(data.friends || []).length ? 'Tous tes amis sont déjà là' : 'Ajoute des amis depuis ton profil'}</p>`;
+}
+$('#invite-list').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-invite]');
+  if (!b) return;
+  b.disabled = true;
+  socket.emit('friend:invite', { uid: b.dataset.invite }, (r) => {
+    b.disabled = false;
+    if (!r || r.error) return toast((r && r.error) || 'Impossible pour le moment');
+    invited.add(b.dataset.invite);
+    b.textContent = 'Invité';
+    b.classList.add('done');
+  });
+});
+
+
+// ══════════════ Chercher sans coller de lien ══════════════
+// On tape → résultats Deezer (sons ou albums) → clic → on trouve la vidéo YouTube et on l'ajoute
+let findType = 'track', findClip = store.get('ballroom:clip') === '1', findTimer = null, findSeq = 0;
+const isLink = (v) => /https?:\/\/|youtu|soundcloud/i.test(v);
+function paintFinderSegs() {
+  document.querySelectorAll('#find-type button').forEach((b) => b.classList.toggle('on', b.dataset.t === findType));
+  document.querySelectorAll('#find-clip button').forEach((b) => b.classList.toggle('on', (b.dataset.c === '1') === findClip));
+  $('#find-clip').classList.toggle('hidden', findType !== 'track');
+}
+async function runFind(now) {
+  const v = $('#add-input').value.trim();
+  clearTimeout(findTimer);
+  if (v.length < 2 || isLink(v)) { $('#finder').classList.add('hidden'); return; }
+  const go = async () => {
+    const seq = ++findSeq;
+    $('#finder').classList.remove('hidden');
+    paintFinderSegs();
+    $('#finder-results').innerHTML = '<p class="finder-hint">…</p>';
+    let list = [];
+    try { const r = await fetch(`/api/find?type=${findType}&q=${encodeURIComponent(v)}`); if (r.ok) list = await r.json(); } catch {}
+    if (seq !== findSeq) return;
+    const label = { album: 'Album', ep: 'EP', single: 'Single', compile: 'Compil' };
+    $('#finder-results').innerHTML = list.length ? list.map((x, i) => `
+      <button type="button" class="find-row" data-i="${i}">
+        <span class="q-art">${x.artwork ? `<img src="${esc(x.artwork)}" alt="" loading="lazy">` : ''}</span>
+        <span class="q-text"><span class="q-title">${esc(x.title)}</span><span class="q-author">${esc(x.artist || '')}${findType === 'album'
+          ? ` · ${label[x.type] || 'Album'}${x.tracks ? ` · ${x.tracks} titres` : ''}` : x.album ? ` · ${esc(x.album)}` : ''}</span></span>
+        <span class="find-add">+</span>
+      </button>`).join('') : '<p class="finder-hint">Rien trouvé</p>';
+    $('#finder-results').dataset.list = JSON.stringify(list);
+  };
+  if (now) go(); else findTimer = setTimeout(go, 280);
+}
+$('#add-input').addEventListener('input', () => runFind(false));
+$('#add-input').addEventListener('focus', () => runFind(true));
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#finder') && !e.target.closest('#add-form')) $('#finder').classList.add('hidden');
+});
+$('#find-type').addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (!b) return; findType = b.dataset.t; runFind(true); });
+$('#find-clip').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-c]'); if (!b) return;
+  findClip = b.dataset.c === '1'; store.set('ballroom:clip', findClip ? '1' : '0'); paintFinderSegs();
+});
+$('#finder-results').addEventListener('click', async (e) => {
+  const row = e.target.closest('.find-row');
+  if (!row || row.classList.contains('busy')) return;
+  let list = [];
+  try { list = JSON.parse($('#finder-results').dataset.list || '[]'); } catch {}
+  const x = list[+row.dataset.i];
+  if (!x) return;
+  row.classList.add('busy');
+  row.querySelector('.find-add').textContent = '…';
+  try {
+    const added = await addFound(findType, x, findClip);
+    if (added) { row.querySelector('.find-add').textContent = '✓'; row.classList.add('done'); }
+    else row.querySelector('.find-add').textContent = '+';
+  } finally { row.classList.remove('busy'); }
+});
+// Ajoute un résultat (utilisé aussi par "Lancer l'album" quand la salle est vide)
+async function addFound(type, x, clip) {
+  let r = null;
+  try {
+    const res = await fetch('/api/resolve', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type, artist: x.artist, title: x.title, clip, deezerId: x.id }) });
+    r = await res.json();
+    if (!res.ok) { toast(r.error || 'Pas trouvé'); return false; }
+  } catch { toast('Recherche indisponible'); return false; }
+  let items = [];
+  if (r.videoId) items = [{ source: 'yt', id: r.videoId }];
+  else if (r.list) items = await readYouTubePlaylist(r.list);
+  else if (r.videos) items = r.videos.map((id) => ({ source: 'yt', id, album: { source: 'dz', title: x.title, artist: x.artist, artwork: x.artwork } }));
+  if (!items.length) { toast('Pas trouvé sur YouTube'); return false; }
+  const res = await new Promise((ok) => socket.emit('queue:add', { items }, ok));
+  if (res.error) { toast(res.error); return false; }
+  toast(type === 'album' ? `+${res.added} titres` : 'Ajouté');
+  return true;
+}
+
+// "Lancer l'album" : l'album choisi à la création, trouvé et ajouté en un clic
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('#empty-album');
+  if (!b || b.disabled) return;
+  const plan = state && state.settings.album;
+  if (!plan) return;
+  b.disabled = true; b.textContent = 'Recherche…';
+  try {
+    const r = await fetch(`/api/find?type=album&q=${encodeURIComponent(`${plan.artist || ''} ${plan.title}`.trim())}`);
+    const list = r.ok ? await r.json() : [];
+    const norm = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+    const hit = list.find((x) => norm(x.title) === norm(plan.title)) || list.find((x) => norm(x.title).includes(norm(plan.title))) || list[0];
+    if (!hit || !(await addFound('album', hit, false))) { b.disabled = false; b.textContent = 'Lancer l’album'; }
+  } catch { b.disabled = false; b.textContent = 'Lancer l’album'; toast('Recherche indisponible'); }
 });

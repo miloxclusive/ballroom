@@ -205,3 +205,16 @@ textarea.field { resize: none; font: inherit; line-height: 1.45; }
 .rel-review-edit .review-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .rel-review-edit .review-foot small { color: var(--muted); font-size: 12px; }
 .edit-hint { color: var(--muted); font-size: 12px; margin: -4px 0 12px; }
+
+/* v10 : amis */
+.friend-search { margin-bottom: 14px; }
+.friend-search #friend-results { margin-top: 4px; }
+.friend-group { margin-bottom: 14px; }
+.friend-group > small { color: var(--muted); font-size: 12px; }
+.friend-row b a { color: inherit; text-decoration: none; }
+.friend-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 14px; }
+.friend-tile { display: flex; flex-direction: column; align-items: center; gap: 6px; text-decoration: none; color: inherit; min-width: 0; }
+.friend-tile .avatar { width: 56px; height: 56px; font-size: 20px; position: relative; }
+.friend-tile .online-dot { width: 12px; height: 12px; }
+.friend-tile span:last-child { font-size: 13px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.friend-sent { color: var(--muted); font-size: 12px; margin-top: 12px; }
