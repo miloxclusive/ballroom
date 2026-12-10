@@ -243,6 +243,21 @@
   <button class="btn rules-ok" id="rules-ok" type="button">Compris</button>
 </div>
 
+<!-- Guess Who? : importer une playlist Apple Music en entier (raccourci iPhone) -->
+<div class="sheet center hidden" id="apple-sheet">
+  <h3>Toute ta playlist</h3>
+  <p class="apple-why">Apple ne partage que les 300 premiers sons. Le raccourci Ballroom récupère le reste, depuis ton iPhone.</p>
+  <ol class="apple-steps">
+    <li><b>Ajoute le raccourci</b><span>Une seule fois. Apple te montre ce qu’il fait avant de l’ajouter.</span>
+      <a class="btn small" id="apple-get" target="_blank" rel="noopener">Ajouter « Ballroom »</a></li>
+    <li><b>Lance-le, choisis ta playlist</b><span>Il copie juste les titres et les artistes.</span></li>
+    <li><b>Reviens ici et colle</b>
+      <button class="btn small" id="apple-paste" type="button">Coller</button>
+      <textarea class="field hidden" id="apple-text" rows="3" placeholder="Colle ici"></textarea></li>
+  </ol>
+  <p class="apple-safe">Rien n’est envoyé ailleurs qu’ici. Le raccourci n’a accès qu’à la playlist que tu choisis.</p>
+</div>
+
 <!-- Relancer une salle avec les mêmes personnes (chef) -->
 <div class="sheet wide hidden" id="relaunch-sheet">
   <h3>Nouvelle salle</h3>

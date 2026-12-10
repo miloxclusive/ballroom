@@ -6,6 +6,9 @@
 (function () {
   const $g = (s) => document.querySelector(s);
   let gme = { sources: [], owner: false, myVote: null };
+  const keep300 = new Set(); // playlists Apple où le joueur a choisi de garder les 300 premiers sons
+  let shortcutUrl = '';
+  fetch('/api/config').then((r) => r.json()).then((c) => { shortcutUrl = c.shortcut || ''; }).catch(() => {});
   let picks = new Set(), lastRoundKey = null, built = '', audio = null, nextAudio = null, audioKey = null, soundBlocked = false, tick = null;
 
   socket.on('game:me', (m) => { gme = m || gme; draw(); });
@@ -63,7 +66,12 @@
         <div class="g-results" id="g-results"></div>
       </form>
       ${gme.sources.length ? `<div class="g-chips">${gme.sources.map((s) => `
-        <span class="g-chip" title="${esc(s.platform)}"><span>${esc(s.id === 'hand' ? 'Ajoutés à la main' : s.label)}</span><b>${s.count}</b><button type="button" data-src="${esc(s.id)}" aria-label="Retirer">×</button></span>`).join('')}</div>` : ''}
+        <span class="g-chip" title="${esc(s.platform)}${s.partial ? ` ne montre que les ${s.count} premiers sons` : ''}"><span>${esc(s.id === 'hand' ? 'Ajoutés à la main' : s.label)}</span><b>${s.count}${s.partial ? '+' : ''}</b><button type="button" data-src="${esc(s.id)}" aria-label="Retirer">×</button></span>`).join('')}</div>` : ''}
+      ${gme.sources.filter((s) => s.partial && !keep300.has(s.id)).map((s) => `
+        <div class="g-limit">
+          <p><b>${esc(s.label)}</b> : Apple Music ne donne que les ${s.count} premiers sons.</p>
+          <div><button class="g-ghost" type="button" data-keep="${esc(s.id)}">Garder ${s.count}</button><button class="btn small" type="button" id="g-apple-all">Tout importer</button></div>
+        </div>`).join('')}
       <div class="g-crowd">${g.players.filter((p) => p.online).map((p) => `
         <div class="g-face${p.count ? ' ready' : ''}" title="${esc(p.name)}${p.count ? '' : ' · pas encore de sons'}">${avatarHTML(p)}<small>${esc(p.name)}</small></div>`).join('')}</div>
       <div class="g-cta">
@@ -207,9 +215,24 @@
     const first = $g('#g-results [data-gi]');
     if (first) first.click();
   });
+  function pasteList(text) {
+    socket.emit('game:paste', { text }, (r) => {
+      if (!r || r.error) return toast((r && r.error) || 'Liste illisible');
+      toast(`${r.label} · ${r.added} sons`);
+      closeSheets();
+      const ta = $g('#apple-text'); if (ta) { ta.value = ''; ta.classList.add('hidden'); }
+    });
+  }
+  const looksLikeList = (v) => /^BALLROOM/i.test(v) || v.split('\n').filter((l) => /\s[—–-]\s|\t/.test(l)).length >= 3;
   document.addEventListener('paste', (e) => {
+    if (e.target.id === 'apple-text') {
+      const v = (e.clipboardData && e.clipboardData.getData('text') || '').trim();
+      if (v) { e.preventDefault(); pasteList(v); }
+      return;
+    }
     if (e.target.id !== 'g-q') return;
     const v = (e.clipboardData && e.clipboardData.getData('text') || '').trim();
+    if (looksLikeList(v)) { e.preventDefault(); pasteList(v); return; }
     if (isUrl(v)) { e.preventDefault(); e.target.value = v; importLink(v); }
   });
   let qt = null, results = [];
@@ -256,6 +279,22 @@
     if (t.closest('#g-tune')) return openSettings();
     if (t.closest('#g-rules')) return openSheet('#rules-sheet');
     if (t.closest('#rules-ok')) return closeSheets();
+    const keep = t.closest('[data-keep]');
+    if (keep) { keep300.add(keep.dataset.keep); built = ''; draw(); return; }
+    if (t.closest('#g-apple-all')) {
+      const a = $g('#apple-get');
+      if (shortcutUrl) { a.href = shortcutUrl; a.classList.remove('disabled'); a.textContent = 'Ajouter « Ballroom »'; }
+      else { a.removeAttribute('href'); a.classList.add('disabled'); a.textContent = 'Bientôt disponible'; }
+      return openSheet('#apple-sheet');
+    }
+    if (t.closest('#apple-paste')) {
+      // Le bouton lit le presse-papiers (le téléphone demande l'accord) ; sinon on montre une zone où coller
+      const show = () => { const ta = $g('#apple-text'); ta.classList.remove('hidden'); ta.focus(); };
+      if (navigator.clipboard && navigator.clipboard.readText) {
+        navigator.clipboard.readText().then((v) => (v && v.trim() ? pasteList(v.trim()) : show())).catch(show);
+      } else show();
+      return;
+    }
     if (t.closest('#g-next') || t.closest('#g-skip')) return socket.emit('game:next');
     if (t.closest('#g-again')) return socket.emit('game:lobby');
     if (t.closest('#g-leave')) { location.href = '/'; return; }

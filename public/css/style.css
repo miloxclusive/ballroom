@@ -1156,3 +1156,19 @@ body.game-mode .stage > :not(.game), body.game-mode .queue, body.game-mode #queu
 .rules-pts span { color: var(--muted); font-size: 12px; }
 @media (min-width: 701px) { #rules-sheet.sheet.center { top: 50%; left: 50%; right: auto; transform: translate(-50%, -50%); width: min(400px, calc(100vw - 32px)); } }
 .rules-ok { width: 100%; margin-top: 14px; }
+/* Guess Who? : playlist Apple Music limitée à 300 sons */
+.g-limit { width: 100%; margin-top: 14px; padding: 12px 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+.g-limit b { color: var(--text); font-weight: 600; }
+.g-limit > div { display: flex; justify-content: center; align-items: center; gap: 14px; margin-top: 10px; }
+.g-limit .g-ghost { padding-top: 0; margin: 0; }
+.apple-why { color: var(--muted); font-size: 13px; margin: 2px 0 14px; }
+.apple-steps { list-style: none; counter-reset: s; display: grid; gap: 16px; }
+.apple-steps li { counter-increment: s; display: grid; grid-template-columns: 28px 1fr; column-gap: 10px; row-gap: 4px; }
+.apple-steps li::before { content: counter(s); grid-row: span 3; width: 24px; height: 24px; border-radius: 50%; background: var(--surface-2); display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+.apple-steps b { font-weight: 600; }
+.apple-steps span { color: var(--muted); font-size: 13px; }
+.apple-steps .btn { justify-self: start; margin-top: 4px; }
+.apple-steps .btn.disabled { opacity: .45; pointer-events: none; }
+.apple-steps textarea { margin-top: 6px; }
+.apple-safe { color: var(--muted); font-size: 12px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+@media (min-width: 701px) { #apple-sheet.sheet.center { top: 50%; left: 50%; right: auto; transform: translate(-50%, -50%); width: min(400px, calc(100vw - 32px)); } }

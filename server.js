@@ -38,6 +38,8 @@ const isOnline = (uid) => (io.sockets.adapter.rooms.get(`u:${uid}`)?.size || 0) 
 const notify = (uid, ev, data) => io.to(`u:${uid}`).emit(ev, data);
 app.use(friendRoutes(db, { isOnline, notify }));
 app.use(ytRoutes(db)); // chercher un son / un album sans coller de lien
+// Réglages publics du site (lien du raccourci iPhone pour importer une playlist Apple Music en entier)
+app.get('/api/config', (req, res) => res.json({ shortcut: process.env.SHORTCUT_URL || '' }));
 
 // Petit proxy pour les pochettes (YouTube / SoundCloud) : ça permet au
 // navigateur de lire leurs couleurs (sinon bloqué par sécurité).

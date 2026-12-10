@@ -96,7 +96,8 @@ async function importPlaylist(raw) {
     }
     label = label.replace(/\s*(sur|on) Apple Music$/i, '').replace(/&amp;/g, '&');
     if (!items.length) return { error: 'Playlist Apple Music illisible (est-elle publique ?)' };
-    return { label, platform: 'Apple Music', items: items.slice(0, MAX_PER_SOURCE) };
+    // La page publique d'Apple ne montre que les 300 premiers sons d'une playlist
+    return { label, platform: 'Apple Music', items: items.slice(0, MAX_PER_SOURCE), partial: items.length >= 300 };
   }
   // YouTube : la page de la playlist (100 premiers titres)
   if ((m = url.match(/[?&]list=([\w-]{10,64})/))) {
@@ -121,6 +122,27 @@ async function importPlaylist(raw) {
     return { label, platform: 'YouTube', items };
   }
   return { error: 'Lien pas reconnu : Deezer, Spotify, Apple Music ou YouTube' };
+}
+
+// ── Liste collée (Raccourci iPhone « Ballroom », export, copier-coller…) ──
+// Formats acceptés, une ligne par son : « Titre — Artiste », « Titre - Artiste » ou « Titre<TAB>Artiste ».
+// La première ligne peut être « BALLROOM » (ajoutée par le raccourci) ou « BALLROOM | Nom de la playlist ».
+function parseList(text) {
+  const lines = String(text || '').replace(/\r/g, '').split('\n').map((l) => l.trim()).filter(Boolean);
+  let label = null;
+  if (lines[0] && /^BALLROOM\b/i.test(lines[0])) { label = lines.shift().replace(/^BALLROOM\s*\|?\s*/i, '').trim() || null; }
+  const items = [], seen = new Set();
+  for (const l of lines.slice(0, MAX_PER_SOURCE * 2)) {
+    let t, a;
+    if (l.includes('\t')) [t, a] = l.split('\t');
+    else if (/\s[—–]\s/.test(l)) { const i = l.search(/\s[—–]\s/); t = l.slice(0, i); a = l.slice(i + 3); }
+    else if (/\s-\s/.test(l)) { const i = l.lastIndexOf(' - '); t = l.slice(0, i); a = l.slice(i + 3); }
+    else continue;
+    const it = item(t, a);
+    if (it && !seen.has(it.key)) { seen.add(it.key); items.push(it); }
+    if (items.length >= MAX_PER_SOURCE) break;
+  }
+  return { label, items };
 }
 
 // ── Trouver l'extrait d'un son (Deezer, 30 s) ──
@@ -220,7 +242,7 @@ function createGame(io, broadcast) {
     if (!g) return {};
     const pool = g.pools.get(token);
     return {
-      sources: pool ? pool.sources.map((s) => ({ id: s.id, label: s.label, platform: s.platform, count: s.items.length })) : [],
+      sources: pool ? pool.sources.map((s) => ({ id: s.id, label: s.label, platform: s.platform, count: s.items.length, partial: !!s.partial })) : [],
       owner: !!(g.current && g.phase === 'round' && g.current.owners.includes(token)),
       myVote: g.current && g.current.votes.get(token) ? g.current.votes.get(token).picks : null,
     };
@@ -326,10 +348,30 @@ function createGame(io, broadcast) {
       if (!res.items.length) return done({ error: 'Playlist vide' });
       const pool = g.pools.get(t) || { sources: [] };
       if (pool.sources.length >= 5) return done({ error: '5 playlists max' });
-      pool.sources.push({ id: Math.random().toString(36).slice(2, 9), label: String(res.label).slice(0, 80), platform: res.platform, items: res.items });
+      pool.sources.push({ id: Math.random().toString(36).slice(2, 9), label: String(res.label).slice(0, 80), platform: res.platform, items: res.items, partial: !!res.partial });
       g.pools.set(t, pool);
       update(r);
-      done({ ok: true, added: res.items.length, label: res.label });
+      done({ ok: true, added: res.items.length, label: res.label, partial: !!res.partial, platform: res.platform });
+    });
+    // Liste collée : la playlist Apple Music en entier (via le raccourci) remplace les 300 premiers sons
+    socket.on('game:paste', ({ text } = {}, ack) => {
+      const done = (x) => typeof ack === 'function' && ack(x);
+      const r = room(), t = token();
+      if (!r || !t) return done({ error: 'Pas en mode jeu' });
+      const g = ensure(r);
+      if (g.phase !== 'lobby') return done({ error: 'Partie en cours' });
+      if (String(text || '').length > 400000) return done({ error: 'Liste trop longue' });
+      const res = parseList(text);
+      if (res.items.length < 2) return done({ error: 'Liste illisible' });
+      const pool = g.pools.get(t) || { sources: [] };
+      const partial = pool.sources.find((s) => s.partial);
+      const label = res.label || (partial && partial.label) || 'Ma playlist';
+      pool.sources = pool.sources.filter((s) => s !== partial);
+      if (pool.sources.length >= 5) return done({ error: '5 playlists max' });
+      pool.sources.push({ id: Math.random().toString(36).slice(2, 9), label: label.slice(0, 80), platform: 'Apple Music', items: res.items });
+      g.pools.set(t, pool);
+      update(r);
+      done({ ok: true, added: res.items.length, label, replaced: !!partial });
     });
     socket.on('game:addSong', ({ title, artist } = {}, ack) => {
       const done = (x) => typeof ack === 'function' && ack(x);
@@ -404,4 +446,4 @@ function createGame(io, broadcast) {
   return { ensure, publicView, attach, update, importPlaylist, findPreview };
 }
 
-module.exports = { createGame, importPlaylist, findPreview };
+module.exports = { createGame, importPlaylist, findPreview, parseList };
