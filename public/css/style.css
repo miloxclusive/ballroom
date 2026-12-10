@@ -1161,14 +1161,32 @@ body.game-mode .stage > :not(.game), body.game-mode .queue, body.game-mode #queu
 .g-limit b { color: var(--text); font-weight: 600; }
 .g-limit > div { display: flex; justify-content: center; align-items: center; gap: 14px; margin-top: 10px; }
 .g-limit .g-ghost { padding-top: 0; margin: 0; }
-.apple-why { color: var(--muted); font-size: 13px; margin: 2px 0 14px; }
-.apple-steps { list-style: none; counter-reset: s; display: grid; gap: 16px; }
-.apple-steps li { counter-increment: s; display: grid; grid-template-columns: 28px 1fr; column-gap: 10px; row-gap: 4px; }
-.apple-steps li::before { content: counter(s); grid-row: span 3; width: 24px; height: 24px; border-radius: 50%; background: var(--surface-2); display: grid; place-items: center; font-size: 12px; font-weight: 700; }
-.apple-steps b { font-weight: 600; }
-.apple-steps span { color: var(--muted); font-size: 13px; }
-.apple-steps .btn { justify-self: start; margin-top: 4px; }
-.apple-steps .btn.disabled { opacity: .45; pointer-events: none; }
-.apple-steps textarea { margin-top: 6px; }
-.apple-safe { color: var(--muted); font-size: 12px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
 @media (min-width: 701px) { #apple-sheet.sheet.center { top: 50%; left: 50%; right: auto; transform: translate(-50%, -50%); width: min(400px, calc(100vw - 32px)); } }
+
+/* Import Apple Music : carte étape par étape */
+#apple-sheet { padding: 18px 18px 22px; }
+.ap-top { display: flex; align-items: center; justify-content: space-between; }
+.ap-dots { display: flex; gap: 6px; }
+.ap-dot { width: 22px; height: 4px; border-radius: 99px; background: var(--surface-2); transition: background .3s, width .3s; }
+.ap-dot.on { width: 34px; background: var(--text); }
+.ap-dot.done { background: var(--muted); }
+.ap-q { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line); color: var(--muted); font-size: 13px; font-weight: 700; transition: color .2s, border-color .2s, background .2s; }
+.ap-q:hover { color: var(--text); border-color: var(--muted); }
+.ap.help .ap-q { background: var(--text); color: var(--bg); border-color: transparent; }
+.ap-step { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 26px 4px 0; animation: apIn .35s ease; }
+@keyframes apIn { from { opacity: 0; transform: translateX(14px); } }
+.ap-n { font-family: var(--display); font-size: 56px; font-weight: 700; letter-spacing: -.04em; line-height: 1; color: var(--surface-2); }
+.ap-title { font-family: var(--display); font-size: 26px; font-weight: 700; letter-spacing: -.03em; margin: 6px 0 0; padding: 0; text-align: center; color: var(--text); }
+.ap-sub { color: var(--muted); font-size: 14px; margin-top: 6px; }
+.ap-help { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .3s ease, margin .3s; margin-top: 0; width: 100%; }
+.ap-help > p { overflow: hidden; color: var(--muted); font-size: 13px; line-height: 1.5; text-align: left; }
+.ap.help .ap-help { grid-template-rows: 1fr; margin-top: 16px; }
+.ap.help .ap-help > p { padding: 12px 14px; border-radius: 12px; background: var(--surface-2); }
+.ap-act { width: 100%; margin-top: 26px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.ap-cta { width: 100%; max-width: 280px; text-align: center; }
+.ap-act textarea { width: 100%; max-width: 280px; }
+.ap-skip { margin-top: 16px; color: var(--muted); font-size: 12px; }
+.ap-skip:hover { color: var(--text); }
+#apple-sheet h3.ap-title { font-family: var(--display); font-size: 26px; font-weight: 700; letter-spacing: -.03em; color: var(--text); text-transform: none; margin: 6px 0 0; }
+#apple-sheet .ap-cta { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+#apple-sheet .ap-n { color: rgba(255,255,255,.14); }

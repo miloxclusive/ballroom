@@ -48,6 +48,43 @@
     if (g && g.nextPreview && (!nextAudio || nextAudio.src !== g.nextPreview)) { nextAudio = new Audio(g.nextPreview); nextAudio.preload = 'auto'; }
   }
 
+  // ── Importer toute une playlist Apple Music : 3 étapes, une à la fois ──
+  // Le « ? » de chaque étape déplie l'explication, pour garder l'écran épuré.
+  let apStep = 0, apHelp = false;
+  const AP = [
+    { title: 'Ajoute le raccourci', sub: 'Une seule fois.',
+      help: 'Un raccourci, c’est une petite automatisation d’Apple. Celui-ci lit les titres et les artistes de la playlist que tu choisis, puis les copie. Rien d’autre. Apple te montre ce qu’il fait avant que tu l’ajoutes.',
+      action: () => (shortcutUrl ? `<a class="btn ap-cta" id="ap-add" href="${esc(shortcutUrl)}" target="_blank" rel="noopener">Ajouter « Ballroom »</a>`
+        : '<button class="btn ap-cta" disabled>Bientôt disponible</button>'),
+      skip: 'Déjà ajouté' },
+    { title: 'Choisis ta playlist', sub: 'Le raccourci la copie.',
+      help: 'Touche « Lancer » : l’app Raccourcis s’ouvre et te demande quelle playlist prendre. Quand c’est copié, une notification s’affiche. Reviens ensuite ici (en haut à gauche de l’écran : ‹ Safari).',
+      action: () => '<a class="btn ap-cta" id="ap-run" href="shortcuts://run-shortcut?name=Ballroom">Lancer</a>',
+      skip: 'C’est copié' },
+    { title: 'Colle-la ici', sub: 'Et c’est tout.',
+      help: 'Touche « Coller ». Ton téléphone demande l’autorisation : touche le petit « Coller » qui apparaît. Si rien ne se passe, maintiens ton doigt dans la zone qui s’affiche puis choisis « Coller ».',
+      action: () => '<button class="btn ap-cta" id="ap-paste" type="button">Coller</button><textarea class="field hidden" id="apple-text" rows="2" placeholder="Maintiens ici puis Coller"></textarea>' },
+  ];
+  function drawAp() {
+    const box = $g('#ap');
+    if (!box) return;
+    const st = AP[apStep];
+    box.classList.toggle('help', apHelp);
+    box.innerHTML = `
+      <div class="ap-top">
+        <div class="ap-dots">${AP.map((_, i) => `<button type="button" class="ap-dot${i === apStep ? ' on' : i < apStep ? ' done' : ''}" data-ap-go="${i}" aria-label="Étape ${i + 1}"></button>`).join('')}</div>
+        <button type="button" class="ap-q" data-ap-help aria-label="Aide">?</button>
+      </div>
+      <div class="ap-step" key="${apStep}">
+        <span class="ap-n">${apStep + 1}</span>
+        <h3 class="ap-title">${st.title}</h3>
+        <p class="ap-sub">${st.sub}</p>
+        <div class="ap-help"><p>${st.help}</p></div>
+        <div class="ap-act">${st.action()}</div>
+        ${st.skip ? `<button type="button" class="ap-skip" data-ap-go="${apStep + 1}">${st.skip} →</button>` : ''}
+      </div>`;
+  }
+
   // ── Écrans ── (peu de mots : chaque écran dit une seule chose)
 
   function lobbyHTML(g) {
@@ -282,14 +319,20 @@
     const keep = t.closest('[data-keep]');
     if (keep) { keep300.add(keep.dataset.keep); built = ''; draw(); return; }
     if (t.closest('#g-apple-all')) {
-      const a = $g('#apple-get');
-      if (shortcutUrl) { a.href = shortcutUrl; a.classList.remove('disabled'); a.textContent = 'Ajouter « Ballroom »'; }
-      else { a.removeAttribute('href'); a.classList.add('disabled'); a.textContent = 'Bientôt disponible'; }
+      // Raccourci déjà ajouté une fois sur cet appareil : on commence direct à l'étape 2
+      apStep = store.get('ballroom:shortcut') === '1' ? 1 : 0;
+      apHelp = false;
+      drawAp();
       return openSheet('#apple-sheet');
     }
-    if (t.closest('#apple-paste')) {
+    if (t.closest('[data-ap-help]')) { apHelp = !apHelp; $g('#ap').classList.toggle('help', apHelp); return; }
+    const dot = t.closest('[data-ap-go]');
+    if (dot) { apStep = +dot.dataset.apGo; apHelp = false; drawAp(); return; }
+    if (t.closest('#ap-add')) { store.set('ballroom:shortcut', '1'); setTimeout(() => { apStep = 1; apHelp = false; drawAp(); }, 600); return; }
+    if (t.closest('#ap-run')) { setTimeout(() => { apStep = 2; apHelp = false; drawAp(); }, 600); return; }
+    if (t.closest('#ap-paste')) {
       // Le bouton lit le presse-papiers (le téléphone demande l'accord) ; sinon on montre une zone où coller
-      const show = () => { const ta = $g('#apple-text'); ta.classList.remove('hidden'); ta.focus(); };
+      const show = () => { const ta = $g('#apple-text'); if (!ta) return; ta.classList.remove('hidden'); ta.focus(); };
       if (navigator.clipboard && navigator.clipboard.readText) {
         navigator.clipboard.readText().then((v) => (v && v.trim() ? pasteList(v.trim()) : show())).catch(show);
       } else show();
