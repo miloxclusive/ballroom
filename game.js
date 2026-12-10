@@ -83,6 +83,7 @@ async function importPlaylist(raw) {
     const r = await get(url, true);
     if (!r || !r.text) return { error: 'Playlist Apple Music introuvable' };
     const items = [], seen = new Set();
+    let raw = 0; // nombre de sons vus dans la page (doublons compris)
     let label = (r.text.match(/<meta property="og:title" content="([^"]+)"/) || [])[1] || 'Playlist Apple Music';
     const scripts = [...r.text.matchAll(/<script[^>]*type="application\/(?:ld\+)?json"[^>]*>(.*?)<\/script>/gs)].map((x) => x[1]);
     for (const s of scripts) {
@@ -91,13 +92,15 @@ async function importPlaylist(raw) {
         let it = null;
         if (typeof o.title === 'string' && typeof o.artistName === 'string') it = item(o.title, o.artistName);
         else if (o['@type'] === 'MusicRecording' && o.name) it = item(o.name, o.byArtist && (o.byArtist.name || (o.byArtist[0] && o.byArtist[0].name)));
+        if (it && o['@type'] !== 'MusicRecording') raw++;
         if (it && !seen.has(it.key)) { seen.add(it.key); items.push(it); }
       });
     }
     label = label.replace(/\s*(sur|on) Apple Music$/i, '').replace(/&amp;/g, '&');
     if (!items.length) return { error: 'Playlist Apple Music illisible (est-elle publique ?)' };
     // La page publique d'Apple ne montre que les 300 premiers sons d'une playlist
-    return { label, platform: 'Apple Music', items: items.slice(0, MAX_PER_SOURCE), partial: items.length >= 300 };
+    // (299 sons si la playlist a un doublon dans ses 300 premiers : on regarde ce que la page contenait)
+    return { label, platform: 'Apple Music', items: items.slice(0, MAX_PER_SOURCE), partial: raw >= 300 || items.length >= 295 };
   }
   // YouTube : la page de la playlist (100 premiers titres)
   if ((m = url.match(/[?&]list=([\w-]{10,64})/))) {
