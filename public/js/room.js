@@ -1223,7 +1223,7 @@ let relaunchForm = null;
 function openRelaunch() {
   if (!isChef()) return;
   const base = { ...state.settings, name: '', album: null };
-  if (!relaunchForm) relaunchForm = settingsForm($('#relaunch-form'), base, { namePlaceholder: `Salle de ${me()?.name || ''}`.trim() });
+  if (!relaunchForm) relaunchForm = settingsForm($('#relaunch-form'), base, { namePlaceholder: `Salle de ${me()?.name || ''}`.trim(), compact: true });
   else relaunchForm.set(base);
   openSheet('#relaunch-sheet');
 }

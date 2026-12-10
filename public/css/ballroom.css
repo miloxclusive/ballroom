@@ -1,0 +1,651 @@
+/* ─────────────────────────────────────────────
+   BALLROOM — D.A v4
+   Chargée APRÈS style.css / profile.css. Pour revenir à
+   l'ancienne D.A, retirer la ligne <link …ballroom.css>.
+
+   L'idée forte, une seule : LA SALLE PREND LA LUMIÈRE
+   DE L'ALBUM. Le fond est teinté par la couleur de la
+   pochette en cours (comme un club éclairé par ce qui
+   passe) et change en douceur à chaque album.
+   Le titre en cours est le grand élément typo de la
+   page, serré comme sur une affiche de concert.
+
+   Tout le reste se tait : une seule famille (Archivo)
+   et DEUX rôles typo seulement — Affiche (800, serrée
+   à 72 %) et Texte (400–600, largeur normale), pas d'étiquettes en capitales,
+   pas d'animations décoratives. Le mouvement répond
+   aux gestes (ouvrir, appuyer, glisser), c'est tout.
+
+   Palette
+   - Scène      : noir teinté par la pochette  (--bg)
+   - Papier     : #ECE8E1                      (--text)
+   - Fumée      : papier translucide           (--muted / --faint)
+   - Projecteur : couleur de la pochette       (--accent)
+   - Trophée    : #C9A44C, seulement 1re place / gagnant
+   ───────────────────────────────────────────── */
+
+/* Police hébergée sur le site (pas de dépendance à Google, chargement plus rapide).
+   Archivo variable : graisse 100–900 ET largeur 62–125 % (font-stretch). Licence OFL. */
+@font-face { font-family: 'Archivo'; src: url('/fonts/archivo.woff2') format('woff2-variations'), url('/fonts/archivo.woff2') format('woff2');
+  font-weight: 100 900; font-stretch: 62% 125%; font-style: normal; font-display: swap; }
+
+/* La couleur de la pochette devient une vraie couleur animable :
+   quand elle change, toute la salle glisse vers la nouvelle teinte. */
+@property --accent { syntax: '<color>'; inherits: true; initial-value: #e9e6df; }
+:root { transition: --accent 1.4s ease; }
+
+:root {
+  /* Couleurs : tout part de la pochette (--accent, réglé en JS) */
+  --paper: #ECE8E1;
+  --trophy: #C9A44C;
+  --bg: color-mix(in oklab, var(--accent) 13%, #000);
+  --surface: color-mix(in oklab, var(--paper) 6%, var(--bg));
+  --surface-2: color-mix(in oklab, var(--paper) 11%, var(--bg));
+  --fill: color-mix(in srgb, var(--paper) 8%, transparent);
+  --fill-2: color-mix(in srgb, var(--paper) 14%, transparent);
+  --line: color-mix(in srgb, var(--paper) 12%, transparent);
+  --text: var(--paper);
+  --muted: color-mix(in srgb, var(--paper) 58%, transparent);
+  --faint: color-mix(in srgb, var(--paper) 32%, transparent);
+  --red: #ff5c4d;
+
+  /* Verre */
+  --glass: color-mix(in srgb, var(--surface) 74%, transparent);
+  --glass-strong: color-mix(in srgb, var(--surface) 90%, transparent);
+  --glass-blur: blur(30px) saturate(180%);
+  --glass-edge: inset 0 .5px 0 rgba(255, 255, 255, .14);   /* la lumière qui accroche le bord */
+
+  /* Formes */
+  --radius: 20px;
+  --radius-sm: 12px;
+
+  /* Une famille, deux largeurs : Archivo serré pour les titres, normal pour le texte */
+  --sans: 'Archivo', system-ui, sans-serif;
+  --display: 'Archivo', system-ui, sans-serif;
+  --tight: 72%;   /* largeur des titres (font-stretch) */
+  --brand: 'Archivo', system-ui, sans-serif;   /* le wordmark aussi : une seule famille partout */
+
+  /* Mouvement : ressort critique (amortissement 1.0), calculé
+     depuis x(t) = 1 − (1 + ωt)·e^(−ωt). Pas de rebond. */
+  --spring: linear(0, .067, .205, .358, .499, .619, .715, .79, .848, .89, .921, .944,
+                   .96, .972, .981, .986, .991, .993, .995, .997, .998, .999, 1);
+  --spring-fast: 480ms;   /* réponse 0.3 s */
+  --spring-slow: 640ms;   /* réponse 0.4 s */
+  --press: 100ms ease-out;
+}
+
+/* ═════════ Base ═════════ */
+body {
+  font: 15px/1.5 var(--sans);
+  letter-spacing: 0;
+  text-rendering: optimizeLegibility;
+  background: var(--bg);
+}
+body.overlay { background: transparent; }
+::selection { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+.muted { color: var(--muted); }
+small { letter-spacing: 0; }   /* petit texte : approche neutre, plus lisible */
+
+/* Le halo de la pochette, en plus du fond teinté : la lumière vient d'en haut, comme un projecteur */
+.glow {
+  inset: -30%;
+  background: radial-gradient(42% 34% at 50% 18%, var(--accent), transparent 72%);
+  opacity: .26; filter: blur(90px);
+  transition: background 1.6s ease;
+}
+
+/* Wordmark : on garde la police du logo */
+.wordmark { font-family: var(--brand); }
+
+/* Titres : grosse taille = approche négative, interlignage serré */
+.now h1, .gate-name, .end-head h1, .g-title, .p-head h1, .create-head h2, .onboard-card h2 {
+  font-family: var(--display); font-weight: 800; font-stretch: var(--tight); letter-spacing: -0.01em; line-height: .98;
+}
+/* LE moment typo : le titre en cours, grand et serré, comme une affiche */
+.now h1 { font-size: clamp(34px, 4.6vw, 60px); padding-bottom: .06em; }
+.now p { font-size: 16px; margin-top: 8px; }
+
+/* Étiquettes : en minuscules, petites, en fumée. Pas de capitales espacées. */
+.section-head h2, .sf-label, .end-block h2, .p-block h2, .edit-label, .now-label,
+.tray-body small, .up-next span, .end-head small, .g-win small, .p-now small,
+.rel-head > div > small, .ov .ov-label, .sheet h3, .rs-head, .p-poster-meta small {
+  font-family: var(--sans); font-size: 13px; font-weight: 500;
+  text-transform: none; letter-spacing: 0; color: var(--muted);
+}
+.section-head h2, .end-block h2, .p-block h2 {   /* titres de section : la typo d'affiche, en petit */
+  font-family: var(--display); font-size: 22px; font-weight: 800; font-stretch: var(--tight); color: var(--text);
+}
+.now-label, .p-now small { color: var(--accent); }
+.g-round { letter-spacing: .04em; }
+
+/* ═════════ Appui : réponse immédiate ═════════
+   Le retour arrive à l'appui (pointer-down), pas au clic. */
+button, .btn, a.menu-item, .chip, .code-pill, .home-me, .queue li.clickable, .find-row, .alb-row,
+.p-poster, .picker-item, .friend-tile, .g-who, .mode-card, .ratings-export {
+  -webkit-tap-highlight-color: transparent;
+  transition: transform var(--spring-fast) var(--spring), background-color .2s, color .2s,
+              opacity .2s, box-shadow .2s, border-color .2s, filter .2s;
+}
+button:active:not(:disabled), .btn:active:not(:disabled), a.menu-item:active, .chip:active,
+.code-pill:active, .home-me:active, .find-row:active, .alb-row:active, .mode-card:active,
+.ratings-export:active, .queue li.clickable:active {
+  transform: scale(.97);
+  transition: transform var(--press), background-color .1s;
+}
+.icon-btn:active, .play-btn:active:not(:disabled) { transform: scale(.9); }
+.stars button:active { transform: scale(1.15); }
+
+/* ═════════ Champs ═════════ */
+.field {
+  background: var(--fill);
+  border: 1px solid transparent;
+  border-radius: 14px;
+  padding: 15px 16px;
+  font-size: 16px; letter-spacing: -0.01em;      /* 16 px mini : l'iPhone ne zoome pas au focus */
+  transition: box-shadow .2s, background-color .2s;
+}
+.field::placeholder { color: var(--faint); }
+.field:focus, .field:focus-visible {
+  border-color: transparent; outline: none;
+  background: var(--fill-2);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.home .code-input { letter-spacing: .32em; }
+textarea.field { font-size: 15px; letter-spacing: -0.01em; }
+
+/* ═════════ Boutons : capsules ═════════ */
+.btn {
+  border-radius: 14px;                  /* rectangles doux, pas les capsules d'Apple */
+  padding: 14px 22px;
+  font-family: var(--sans); font-size: 15px; font-weight: 600; letter-spacing: 0;
+}
+.btn:hover:not(:disabled) { filter: brightness(.9); }
+.btn.small { padding: 9px 16px; font-size: 14px; }
+.btn.ghost { background: var(--fill); border: 0; color: var(--text); }
+.btn.ghost:hover:not(:disabled) { background: var(--fill-2); filter: none; }
+.join-row .btn { width: 54px; align-self: stretch; padding: 0; }
+.join-row { grid-template-columns: 1fr 54px; }
+
+.icon-btn { color: var(--text); }
+.icon-btn:hover { background: var(--fill); }
+
+.link-btn { text-decoration: none; color: var(--muted); font-size: 15px; }
+.link-btn:hover { color: var(--text); }
+
+/* Pastilles, puces */
+.chip, .mode-chip, .q-rate, .empty-links a, .queue-btn, .g-rules-btn, .ap-q, .g-chip, .vote, .up-next {
+  border: 0; background: var(--fill);
+}
+.chip:hover, .mode-chip.editable:hover, .q-rate:hover, .empty-links a:hover, .queue-btn:hover,
+.g-rules-btn:hover { background: var(--fill-2); color: var(--text); }
+.chip.on { background: var(--text); color: #000; }
+.queue-btn[aria-pressed="false"] { background: var(--text); color: #000; }
+.code-pill { background: var(--fill); border: 0; letter-spacing: .14em; }
+.code-pill:hover { background: var(--fill-2); }
+.code-pill.is-copied { background: var(--text); color: #000; }
+.badge { background: var(--fill); }
+.badge.chef { background: var(--text); color: #000; }
+
+/* Sélecteurs à onglets : du texte, le choix est souligné (pas la pastille grise d'iOS) */
+.seg, .empty-modes {
+  display: inline-flex; gap: 18px; background: none; border: 0; padding: 0; border-radius: 0;
+}
+.seg { display: flex; }
+.seg button, .mode-pill {
+  position: relative; padding: 8px 0; border-radius: 0; background: none !important;
+  font-family: var(--display); font-weight: 600; font-size: 14px; color: var(--faint); letter-spacing: -0.01em;
+}
+.seg button::after, .mode-pill::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: 2px; height: 1.5px; border-radius: 2px;
+  background: var(--text); transform: scaleX(0); transform-origin: left;
+  transition: transform var(--spring-fast) var(--spring);
+}
+.seg button.on, .mode-pill.on { color: var(--text); box-shadow: none; }
+.seg button.on::after, .mode-pill.on::after { transform: scaleX(1); }
+.seg button:hover, .mode-pill:hover { color: var(--muted); }
+
+/* Interrupteur : noir & blanc, plus compact que celui d'iOS */
+.switch i, .toggle-row i { width: 40px; height: 24px; background: var(--fill-2); }
+.switch i::after, .toggle-row i::after {
+  top: 3px; left: 3px; width: 18px; height: 18px; background: var(--muted); box-shadow: none;
+  transition: transform var(--spring-fast) var(--spring), background .2s;
+}
+.switch input:checked + i, .toggle-row input:checked + i { background: var(--text); }
+.switch input:checked + i::after, .toggle-row input:checked + i::after { transform: translateX(16px); background: #000; }
+
+/* ═════════ Cartes : surfaces pleines, sans bordure ═════════ */
+.break-panel, .recap-head, .end-avgs, .join-banner, .review-box, .finder, .g-limit, .ratings-export,
+.onboard-card, .alb-picked, .p-stats, .p-now, .rel-review-edit, .mode-card, .relaunch-card, .invite-card {
+  border-color: transparent;
+}
+.mode-card { background: var(--surface); border-radius: var(--radius-sm); }
+.mode-card.on { background: var(--surface-2); box-shadow: 0 0 0 2px var(--text); }
+.p-stats div + div { border-left-color: var(--line); }
+.p-now-empty { border: 1px dashed var(--line); }
+
+/* ═════════ Matériaux : verre ═════════ */
+.topbar.scrolled, .topbar {
+  border: 0;
+}
+.topbar.scrolled {
+  background: rgba(0, 0, 0, .66);
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  box-shadow: none;
+}
+/* Pas de ligne dure sous la barre : un fondu là où le contenu passe dessous */
+.topbar.scrolled::after {
+  content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 14px; pointer-events: none;
+  background: linear-gradient(rgba(0, 0, 0, .35), transparent);
+}
+
+.sheet {
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  border: 0; border-radius: var(--radius);
+  box-shadow: var(--glass-edge), 0 24px 70px rgba(0, 0, 0, .55), 0 0 0 .5px rgba(255, 255, 255, .06);
+  padding: 8px;
+  transform-origin: top right;                 /* naît du bouton qui l'ouvre (en haut à droite) */
+  animation: glassIn var(--spring-fast) var(--spring);
+}
+.sheet.center { transform-origin: center; }
+.sheet h3 { font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: -0.005em; }
+/* « Matérialiser » : flou + échelle + opacité ensemble, pas un simple fondu.
+   (scale / translate séparés pour ne pas écraser le transform de centrage) */
+@keyframes glassIn {
+  from { opacity: 0; scale: .94; filter: blur(8px); }
+}
+.scrim { background: rgba(0, 0, 0, .45); animation: fadeIn .25s ease; }
+@keyframes fadeIn { from { opacity: 0; } }
+
+.menu-item, .member { border-radius: 12px; }
+.menu-item:hover, .alb-row:hover, .find-row:hover { background: rgba(255, 255, 255, .07); }
+.menu-item.danger { color: var(--red); }
+.m-actions button { border-radius: 999px; }
+.m-actions button:hover { background: var(--fill); }
+.m-actions button.accept { background: var(--text); color: #000; }
+.me-head { border-bottom-color: var(--line); }
+
+/* Toast = petit HUD en verre */
+.toast {
+  background: var(--glass-strong); color: var(--text);
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-edge), 0 12px 40px rgba(0, 0, 0, .45);
+  padding: 11px 18px; font-weight: 600; letter-spacing: -0.01em;
+  animation: toastIn var(--spring-fast) var(--spring);
+}
+@keyframes toastIn { from { opacity: 0; translate: 0 -10px; scale: .96; } }
+
+/* Cartes flottantes (noter, invitation, relance) : même verre */
+.tray, .invite-card, .relaunch-card, .brave-help, .blocked {
+  background: var(--glass-strong);
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  border: 0; box-shadow: var(--glass-edge), 0 20px 50px rgba(0, 0, 0, .5);
+  border-radius: 20px;
+}
+.tray, .invite-card { animation: trayIn var(--spring-fast) var(--spring); }
+@keyframes trayIn { from { opacity: 0; translate: 0 16px; } }
+.blocked { border-radius: 0; }
+
+.onboard { background: rgba(0, 0, 0, .55); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
+.onboard-card { background: var(--surface); border-radius: 26px; padding: 28px 24px; animation: glassIn var(--spring-slow) var(--spring); }
+
+/* ═════════ Accueil ═════════ */
+.home-card { max-width: 360px; }
+.hero-ball { width: 180px; height: 180px; margin-bottom: 32px; }
+.home .wordmark { font-size: 48px; margin-bottom: 44px; }
+.home form { gap: 12px; }
+.home-me { background: var(--fill); border: 0; }
+.home-account .link-btn { padding: 8px 14px; border-radius: 999px; }
+.home-account .link-btn:hover { background: var(--fill); }
+@keyframes rise { from { opacity: 0; translate: 0 10px; } }
+
+/* Entrée de salle */
+.gate { background: var(--bg); }
+.gate-art { width: 200px; height: 200px; border-radius: 16px; }
+.gate-art img { box-shadow: 0 30px 70px -20px rgba(0, 0, 0, .9); animation: artIn var(--spring-slow) var(--spring); }
+@keyframes artIn { from { opacity: 0; scale: .94; } }
+.gate-name { font-size: 30px; }
+.gate-album { font-size: 17px; letter-spacing: -0.02em; }
+.gate-code { font-family: var(--display); }
+.gate-people .avatar { border-color: var(--bg); }
+
+/* ═════════ Salle ═════════ */
+.screen {
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: 0 40px 90px -30px rgba(0, 0, 0, .9), 0 0 0 .5px rgba(255, 255, 255, .06);
+}
+.screen.square { border-radius: 14px; }
+.screen .cover { transition: opacity .6s ease; }
+
+.room-title { border-radius: 14px; }
+.room-title:not(:disabled):hover { background: var(--fill); }
+.room-title strong { font-family: var(--display); font-weight: 600; letter-spacing: -0.02em; }
+.room-art { border-radius: 8px; box-shadow: 0 0 0 .5px rgba(255, 255, 255, .1); }
+.avatars:hover { background: var(--fill); }
+.me-btn:hover { box-shadow: 0 0 0 2px var(--fill-2); }
+
+/* Barre de lecture : fine, elle s'épaissit quand on la prend (retour direct sous le doigt) */
+.bar { height: 22px; }
+.bar .track {
+  height: 6px; border-radius: 99px; background: rgba(255, 255, 255, .16);
+  transition: height var(--spring-fast) var(--spring);
+}
+.bar .fill { background: rgba(255, 255, 255, .86); border-radius: 99px; }
+.bar .knob { display: none; }
+.progress.can-seek:hover .track { height: 8px; }
+.progress.dragging .track { height: 11px; }
+.progress.dragging .fill { background: #fff; }
+.times { font-size: 12px; color: var(--muted); margin-top: 4px; letter-spacing: 0; }
+.progress.dragging .times { color: var(--text); }
+
+/* Contrôles : grosses icônes nues, le bouton lecture reste le seul plein */
+.controls { gap: 36px; margin-top: 16px; }
+.controls .icon-btn { width: 48px; height: 48px; }
+.controls .icon-btn svg { width: 28px; height: 28px; }
+.play-btn { width: 68px; height: 68px; background: var(--text); color: #000; }
+.play-btn:hover { transform: scale(1.04); }
+.play-btn svg { width: 28px; height: 28px; }
+
+/* Étoiles */
+.stars button { border-radius: 10px; color: var(--faint); }
+.stars button:hover { background: var(--fill); }
+.stars button.full, .stars button.half, .stars button.on { color: var(--accent); }
+
+/* Réactions : posées sur une capsule de verre discrète */
+.reactions {
+  background: rgba(255, 255, 255, .05); border: 0;
+  -webkit-backdrop-filter: none; backdrop-filter: none; padding: 4px;
+}
+.reactions button { opacity: .7; filter: grayscale(.4); }
+
+/* File d'attente : liste façon Musique */
+.queue li { border-radius: 10px; }
+.queue li.clickable:hover { background: rgba(255, 255, 255, .06); }
+.queue li.current { background: rgba(255, 255, 255, .06); }
+.queue li.current .q-title { color: var(--text); font-weight: 600; }
+.q-art { border-radius: 6px; box-shadow: 0 0 0 .5px rgba(255, 255, 255, .08); }
+.q-title { font-weight: 500; letter-spacing: -0.015em; }
+.q-score { color: var(--accent); }
+.add-form .field { padding: 11px 14px; font-size: 15px; }
+.add-form .btn { padding: 11px 16px; }
+.eq { background: rgba(0, 0, 0, .5); }
+
+.up-next { color: var(--muted); }
+.up-next b { color: var(--text); }
+
+/* Pause de notation, récap */
+.break-panel, .recap-head { border-radius: var(--radius); }
+.recap-head strong, .end-avgs strong { font-family: var(--display); font-weight: 700; letter-spacing: -0.03em; }
+.countdown { height: 4px; background: rgba(255, 255, 255, .12); }
+.recap-list li, .end-tracks li, .review, .g-line, .g-fact, .g-history li, .rel-tracks li { border-bottom-color: var(--line); }
+
+/* Page de fin */
+.endpage { background: var(--bg); animation: rise var(--spring-slow) var(--spring); }
+.end-cover { border-radius: 14px; }
+.end-close { background: var(--fill); width: 32px; height: 32px; font-size: 18px; }
+.end-close:hover { background: var(--fill-2); }
+.end-avgs { border-radius: var(--radius); }
+.pod-art { border-radius: 12px; }
+.pod-step { border: 0; background: var(--surface); border-radius: 12px 12px 0 0; }
+.pod-1 .pod-step { background: var(--trophy); color: #000; }
+
+/* ═════════ Guess Who? ═════════ */
+.g-title { font-weight: 800; letter-spacing: -0.03em; }
+.g-mine { font-family: var(--display); font-weight: 700; letter-spacing: -0.04em; }
+.g-art { border-radius: 20px; }
+.g-cd { font-family: var(--display); }
+.g-who .avatar { transition: box-shadow .2s, opacity .2s, transform var(--spring-fast) var(--spring); }
+.g-who.on .avatar { transform: scale(1.06); }
+.g-owner { box-shadow: 0 8px 24px -10px var(--accent); }
+.g-delta.up { color: #3ecf7a; }
+.g-delta.down { color: var(--red); }
+.g-go-link { border-radius: 999px; }
+.rules li::before, .rules-pts div { background: var(--fill); }
+.rules-pts div { border-radius: var(--radius-sm); }
+.ap-dot { background: var(--fill); }
+
+/* ═════════ Profil ═════════ */
+.p-stats { background: var(--surface); }
+.p-stats strong { font-family: var(--display); font-weight: 700; }
+.p-cover, .p-poster .p-cover { border-radius: 8px; }
+.p-poster .p-cover { box-shadow: 0 0 0 .5px rgba(255, 255, 255, .08) inset; }
+.p-links a { background: var(--fill); border: 0; }
+.p-links a:hover { background: var(--fill-2); }
+.p-cover em { background: var(--glass-strong); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
+.p-dist-bar { background: rgba(255, 255, 255, .1); }
+.edit-actions { border-top-color: var(--line); }
+
+/* ═════════ Overlay OBS ═════════ */
+.ov {
+  background: var(--glass); border: 0; border-radius: 24px;
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-edge), 0 20px 60px rgba(0, 0, 0, .45);
+}
+.ov .ov-title { font-family: var(--display); font-weight: 700; letter-spacing: -0.02em; }
+
+/* ═════════ Téléphone : panneaux qui montent du bas ═════════ */
+@media (max-width: 600px) {
+  .sheet, .sheet.center, .sheet.center.wide {
+    border-radius: 28px 28px 0 0;
+    background: var(--glass-strong);
+    transform-origin: bottom center;
+    animation: sheetUp var(--spring-slow) var(--spring);
+  }
+  .sheet.wide, .sheet.center.wide { width: 100%; left: 0; right: 0; }   /* plein largeur (bug v2 : .wide restait étroit) */
+  .sheet::before { width: 36px; height: 5px; background: rgba(255, 255, 255, .25); margin: 2px auto 10px; }
+  .now h1 { font-size: 22px; }
+  .home .wordmark { font-size: 42px; }
+}
+@keyframes sheetUp { from { translate: 0 100%; } }
+
+@media (max-width: 1023px) {
+  body.room .queue, body.room.queue-hidden .queue {
+    background: var(--glass-strong);
+    -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+    border: 0; border-radius: 28px 28px 0 0;
+    box-shadow: var(--glass-edge), 0 -20px 60px rgba(0, 0, 0, .5);
+    transition: transform var(--spring-slow) var(--spring);
+  }
+  body.room .queue::before { width: 36px; height: 5px; background: rgba(255, 255, 255, .25); }
+  .queue-btn[aria-pressed="false"] { background: var(--fill); color: var(--text); }
+}
+
+/* Focus clavier : anneau doux à la couleur de la pochette */
+:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 2px; }
+
+/* ═════════ Accessibilité ═════════ */
+/* Moins d'animations : fondus courts à la place des ressorts */
+@media (prefers-reduced-motion: reduce) {
+  .sheet, .toast, .tray, .invite-card, .onboard-card, .endpage,
+  .gate-art img { animation: fadeIn .2s ease !important; }
+  .bar .track, .switch i::after, .toggle-row i::after { transition: none; }
+  .play-btn:hover, .g-who.on .avatar { transform: none; }
+}
+/* Moins de transparence : surfaces pleines, pas de flou */
+@media (prefers-reduced-transparency: reduce) {
+  :root { --glass: #121212; --glass-strong: #121212; --glass-blur: none; }
+  .topbar.scrolled { background: #000; }
+  .glow { display: none; }
+}
+/* Contraste renforcé : bordures nettes, texte secondaire plus clair */
+@media (prefers-contrast: more) {
+  :root { --muted: rgba(244, 243, 240, .82); --line: rgba(255, 255, 255, .3); --glass: #121212; --glass-strong: #121212; }
+  .sheet, .tray, .toast, .field, .btn.ghost { box-shadow: 0 0 0 1px rgba(255, 255, 255, .4); }
+}
+
+/* ═════════ Réglages de salle (création, chef, relance) ═════════
+   Pas de listes façon Réglages iPhone : une mise en page éditoriale.
+   - le type de salle en trois cartes, celle choisie « éclairée » par la couleur de la pochette
+   - le nom de la salle s'écrit en gros, comme un titre
+   - des lignes simples séparées par un trait fin, les choix affichés comme des tailles (XS S M L) */
+.rs { display: grid; gap: 30px; text-align: left; padding: 2px 0 6px; }
+.sheet .rs { padding: 6px 10px 10px; gap: 26px; }
+
+/* Type de salle : on le choisit EN LE VOYANT. Trois vignettes, chacune avec
+   une mini-scène de ce qui se passe dans la salle. La choisie s'allume
+   (couleur papier + projecteur de la pochette), les autres restent en fumée. */
+.rs-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.rs-mode {
+  display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px;
+  padding: 14px 8px 14px; border-radius: 16px; color: var(--faint);
+  background: var(--surface); box-shadow: inset 0 0 0 1px transparent;
+}
+.rs-mode:hover { color: var(--muted); }
+.rs-mode.on {
+  color: var(--text);
+  background: radial-gradient(90% 80% at 50% 0%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%), var(--surface-2);
+  box-shadow: inset 0 0 0 1.5px var(--text);
+}
+.rs-art { width: 100%; max-width: 92px; height: auto; margin-bottom: 8px; overflow: visible; }
+.rs-art .a-cover { fill: currentColor; opacity: .9; }
+.rs-art .a-2 { opacity: .5; } .rs-art .a-3 { opacity: .3; }
+.rs-art .a-star, .rs-art .a-face, .rs-art .a-line { fill: currentColor; opacity: .55; }
+.rs-mode.on .rs-art .a-star, .rs-mode.on .rs-art .a-pick { fill: var(--accent); opacity: 1; }
+.rs-art .a-blur { filter: blur(2.2px); opacity: .6; }
+.rs-art .a-q { font: 800 17px var(--display); fill: var(--bg); }
+.rs-mode b { font-size: 15px; font-weight: 600; line-height: 1.2; }
+.rs-mode small { font-size: 12px; line-height: 1.3; color: var(--faint); }
+.rs-mode.on small { color: var(--muted); }
+/* La mini-scène bouge un peu quand on choisit, pour montrer que c'est pris en compte */
+.rs-mode.on .rs-art .a-cover:not(.a-blur) { animation: artPick var(--spring-fast) var(--spring); transform-box: fill-box; transform-origin: center; }
+@keyframes artPick { from { scale: .88; } }
+
+/* Album (et nom dans la salle) : des lignes simples, soulignées */
+.rs-fields { display: grid; gap: 0; }
+.rs-field { display: flex; align-items: center; gap: 14px; border-bottom: 1px solid var(--line); transition: border-color .25s; }
+.rs-field:focus-within { border-bottom-color: var(--accent); }
+.rs-field > span { font-size: 15px; color: var(--muted); flex: none; }
+.rs-input { width: 100%; border: 0; outline: none; background: transparent; color: var(--text); font-size: 16px; padding: 15px 0; }
+.rs-input::placeholder { color: var(--faint); }
+.rs-search { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--line); transition: border-color .25s; }
+.rs-search:focus-within { border-bottom-color: var(--accent); }
+.rs-search svg { width: 18px; height: 18px; color: var(--muted); flex: none; }
+.rs-compact .rs-search { border: 0; border-radius: 14px; background: var(--fill); padding-left: 14px; }
+.rs-compact .rs-search .rs-input { padding: 16px 0; }
+.rs-album .alb-results { margin: 8px -6px 0; }
+.rs-album .alb-row { border-radius: 10px; }
+.rs-album .alb-picked { background: transparent; border: 0; border-radius: 0; padding: 12px 0; gap: 14px; }
+.rs-album .alb-picked .alb-cover { width: 64px; height: 64px; border-radius: 6px; box-shadow: 0 12px 30px -10px color-mix(in srgb, var(--accent) 60%, transparent); }
+.rs-album .alb-text b { font-size: 17px; font-weight: 600; }
+.alb-x { display: grid; place-items: center; background: var(--fill); width: 30px; height: 30px; }
+.alb-x svg { width: 14px; height: 14px; }
+
+/* Réglages repliés : une phrase qui résume, un tap pour ouvrir */
+.rs-more { border-top: 1px solid var(--line); }
+.rs-more summary {
+  list-style: none; cursor: pointer; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+  padding: 16px 0 4px;
+}
+.rs-more summary::-webkit-details-marker { display: none; }
+.rs-sum { font-size: 14px; line-height: 1.45; color: var(--muted); }
+.rs-edit { display: inline-flex; align-items: center; gap: 2px; flex: none; font-size: 14px; font-weight: 600; color: var(--text); }
+.rs-edit svg { width: 16px; height: 16px; transition: transform var(--spring-fast) var(--spring); }
+.rs-more[open] .rs-edit svg { transform: rotate(90deg); }
+.rs-more[open] .rs-sum { color: var(--faint); }
+.rs-more-body { display: grid; gap: 26px; padding-top: 18px; }
+.rs-more[open] .rs-more-body { animation: fadeIn .25s ease; }
+
+/* Sections */
+.rs-sec { display: grid; }
+.rs-head { margin-bottom: 4px; }
+.rs-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  min-height: 54px; border-bottom: 1px solid var(--line); cursor: pointer; font-size: 15px;
+}
+.rs-row > span:first-child { flex: 1; min-width: 0; }
+.rs-foot { margin-top: 10px; font-size: 13px; line-height: 1.45; color: var(--faint); }
+
+/* Choix « tailles » : XS S M L */
+.rs-opts { display: flex; gap: 2px; flex: none; }
+.rs-opts button {
+  position: relative; min-width: 38px; height: 34px; padding: 0 9px; border-radius: 9px;
+  font-family: var(--display); font-size: 14px; font-weight: 600; letter-spacing: -0.01em;
+  color: var(--faint); font-variant-numeric: tabular-nums;
+}
+.rs-opts button:hover { color: var(--text); }
+.rs-opts button.on { color: #000; background: var(--text); }
+.rs-opts button:active:not(:disabled) { transform: scale(.94); }
+
+/* Un groupe qui apparaît (changement de type de salle) arrive en douceur */
+
+
+@media (max-width: 420px) {
+  .rs-opts button { min-width: 34px; padding: 0 7px; font-size: 13px; }
+}
+
+/* Page « Nouvelle salle » */
+.home.creating { padding-top: max(28px, env(safe-area-inset-top)); }
+.home.creating .home-card { max-width: 460px; }
+.create-head { margin: 0 0 26px -10px; gap: 2px; }
+.create-head h2 { font-size: 30px; }
+.create-head .icon-btn { width: 36px; height: 36px; color: var(--muted); }
+.create-head .icon-btn:hover { color: var(--text); }
+.create-bar {
+  position: sticky; bottom: 0; z-index: 3;
+  margin: 18px -16px 0; padding: 22px 16px max(16px, env(safe-area-inset-bottom));
+  background: linear-gradient(rgba(0, 0, 0, 0), var(--bg) 42%);   /* le contenu s'efface sous le bouton */
+}
+.create-go { width: 100%; margin: 0; padding: 16px 22px; font-size: 16px; }
+.sheet .create-go { margin-top: 8px; }
+body:has(.home.creating) .home-account { display: none; }   /* rien ne chevauche le grand titre */
+
+
+/* ═════════ v4 : détails ═════════ */
+
+/* Wordmark en Archivo, comme tout le reste du site */
+.wordmark { font-family: var(--display); font-weight: 800; font-stretch: var(--tight); letter-spacing: -0.01em; }
+.swatch.auto { font-family: var(--sans); }   /* était fixé en Inter */
+
+/* Le nom de la salle s'écrit avec la typo d'affiche */
+.rs-opts button { font-family: var(--sans); font-weight: 600; }
+
+/* Salle : place pour le grand titre (la pochette garde le reste de l'écran) */
+body.room { --reserve: 330px; }
+body.room.phase-break { --reserve: 450px; }
+@media (max-width: 1023px) { body.room { --reserve: 320px; } body.room.phase-break { --reserve: 440px; } }
+@media (max-width: 600px) { body.room .now h1 { font-size: 34px; } }
+@media (max-height: 640px) { body.room { --reserve: 270px; } }
+body.room .now { margin: 22px 0 14px; }
+
+/* File d'écoute = une tracklist. C'est une vraie suite de titres, donc numérotée. */
+.queue ol { counter-reset: track; }
+.queue li { counter-increment: track; }
+.queue li::before {
+  content: counter(track); flex: none; width: 20px; text-align: right;
+  font-size: 13px; color: var(--faint); font-variant-numeric: tabular-nums;
+}
+.queue li.current::before { color: var(--accent); }
+.queue li.current { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.q-art { border-radius: 4px; }
+
+/* Code de la salle : en typo d'affiche, c'est ce qu'on se partage */
+.gate-code, .join-banner strong, .ov .ov-join b { font-family: var(--display); font-weight: 800; font-stretch: var(--tight); }
+.code-pill { font-weight: 600; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
+
+/* Gagnant et 1re place : la seule touche d'or (le trophée du ball) */
+.g-win .g-title { color: var(--trophy); }
+.pod-1 .pod-art, .pod-1 .g-pod-av { box-shadow: 0 14px 40px -14px var(--trophy); }
+
+/* Notes en gros chiffres serrés */
+.recap-head strong, .end-avgs strong, .p-stats strong, .g-mine, .rules-pts b, .rel-avgs b {
+  font-family: var(--display); font-weight: 800; font-stretch: var(--tight);
+}
+
+/* Fenêtres : rayon un peu plus sec, le verre prend la teinte de la salle */
+.sheet { border-radius: 18px; }
+.toast { font-weight: 600; }
+
+/* « Nouvelle salle » reste discret : le seul élément fort de la page, c'est la liste des types */
+.create-head { margin: 0 0 18px -10px; }
+.create-head h2 { font-family: var(--sans); font-size: 15px; font-weight: 500; font-stretch: normal; letter-spacing: 0; color: var(--muted); line-height: 1.4; }
+/* Pas d'ombre sous le B : sur un fond teinté elle dessinait un disque sombre */
+.hero-ball.b3d { filter: none; }
+
+/* Typo : les gros textes qui venaient de l'ancien style passent au rôle Affiche,
+   pour qu'il n'y ait que deux looks dans tout le site */
+.g-song b, .g-secret b, .ap-n, .ap-title, #apple-sheet h3.ap-title, .p-now b, .stepper output,
+.pod-step, .g-cd, .rel-head h3, .blocked strong, .brave-help strong, .recap-head strong span, .end-avgs strong span {
+  font-family: var(--display); font-weight: 800; font-stretch: var(--tight); letter-spacing: -0.005em;
+}
+.recap-head strong span, .end-avgs strong span { font-family: var(--sans); font-weight: 500; font-stretch: normal; }

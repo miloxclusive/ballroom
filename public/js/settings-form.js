@@ -1,6 +1,15 @@
 // ─────────────────────────────────────────────────────────────
-//  Réglages d'une salle — à la création (accueil) et dans la salle (chef)
-//  Peu de mots : chaque réglage tient en un libellé et des choix courts.
+//  Réglages d'une salle — à la création (accueil), dans la salle (chef)
+//  et pour relancer. Même formulaire partout.
+//
+//  D.A v4 :
+//  - le mode se choisit EN LE VOYANT : trois vignettes avec une mini-scène
+//    (pochette + étoiles / pochettes en éventail / pochette floutée + avatars)
+//  - à la création, pas de champ nom : la salle prend le nom de l'album
+//    (ou « Salle de … »). On la renomme ensuite depuis la salle.
+//  - les réglages sont repliés derrière une phrase qui les résume ; un tap
+//    les ouvre. Dans la salle (chef), tout est ouvert et le nom est modifiable.
+//  Les valeurs envoyées au serveur ne changent pas (mêmes clés, mêmes choix).
 // ─────────────────────────────────────────────────────────────
 const ROOM_DEFAULTS = { name: '', album: null, mode: 'party', continuous: false, countdown: 10, control: 'modos', maxPeople: 0, private: false, showVotes: true, rounds: 10, clip: 20 };
 
@@ -30,56 +39,124 @@ function albumSearch(input, results, onPick) {
   });
 }
 
-function settingsForm(container, initial, { onChange = () => {}, namePlaceholder = 'Nom de la salle' } = {}) {
+// Mini-scènes : ce qui se passe dans la salle, dessiné simplement
+// (noms préfixés RS_/rs : ce fichier est chargé avec room.js et profile.js, qui ont déjà un STAR)
+const RS_STAR = (x, y, s = 1) => `<path transform="translate(${x} ${y}) scale(${s})" d="M0 -3.2l.95 2 2.2.3-1.6 1.5.4 2.2L0 1.75-1.95 2.8l.4-2.2L-3.15-.9l2.2-.3z"/>`;
+const RS_ART = {
+  party: `<rect x="26" y="5" width="28" height="28" rx="3" class="a-cover"/>
+          <g class="a-star">${[22, 31, 40, 49, 58].map((x, i) => RS_STAR(x, 42, 1.15)).join('')}</g>`,
+  jukebox: `<rect x="17" y="10" width="24" height="24" rx="3" class="a-cover a-3" transform="rotate(-12 29 22)"/>
+            <rect x="39" y="10" width="24" height="24" rx="3" class="a-cover a-2" transform="rotate(12 51 22)"/>
+            <rect x="28" y="7" width="24" height="24" rx="3" class="a-cover"/>
+            <rect x="24" y="40" width="32" height="3" rx="1.5" class="a-line"/>`,
+  game: `<rect x="26" y="4" width="28" height="28" rx="3" class="a-cover a-blur"/>
+         <text x="40" y="24.5" text-anchor="middle" class="a-q">?</text>
+         <circle cx="28" cy="42" r="4" class="a-face"/><circle cx="40" cy="42" r="4" class="a-face a-pick"/><circle cx="52" cy="42" r="4" class="a-face"/>`,
+};
+const RS_MODES = [
+  ['party', 'Listening party', 'Un album, tout le monde note'],
+  ['jukebox', 'Jukebox', 'Chacun ajoute ses sons'],
+  ['game', 'Guess Who?', 'Devine à qui est le son'],
+];
+const rsSvg = (inner, cls = '') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+
+function settingsForm(container, initial, { onChange = () => {}, namePlaceholder = 'Nom de la salle', compact = false } = {}) {
   let v = { ...ROOM_DEFAULTS, ...initial };
-  const chips = (key, options) => `
-    <div class="chips" data-key="${key}">
-      ${options.map(([val, label]) => `<button type="button" class="chip" data-val="${val}">${label}</button>`).join('')}
-    </div>`;
+
+  // Choix courts, affichés comme des tailles (un clic, tout est visible)
+  const opts = (key, label, options) => `
+    <span class="rs-opts" role="radiogroup" aria-label="${esc(label)}" data-key="${key}">
+      ${options.map(([val, txt]) => `<button type="button" role="radio" data-val="${val}">${txt}</button>`).join('')}
+    </span>`;
+  const sw = (key, label) => `<span class="switch"><input type="checkbox" data-key="${key}" aria-label="${esc(label)}"><i></i></span>`;
+
+  const sections = `
+      <section class="rs-sec rs-party">
+        <h4 class="rs-head">Écoute</h4>
+        <label class="rs-row"><span>Pause pour noter</span>${sw('pause', 'Pause pour noter')}</label>
+        <div class="rs-row rs-break"><span>Reprise</span>${opts('countdown', 'Reprise après les notes', [[5, '5 s'], [10, '10 s'], [20, '20 s'], [0, 'Manuel']])}</div>
+        <label class="rs-row"><span>Note de chacun visible</span>${sw('showVotes', 'Note de chacun visible')}</label>
+      </section>
+      <section class="rs-sec rs-game">
+        <h4 class="rs-head">Partie</h4>
+        <div class="rs-row"><span>Sons</span>${opts('rounds', 'Sons à deviner', [[5, '5'], [10, '10'], [15, '15'], [20, '20']])}</div>
+        <div class="rs-row"><span>Extrait</span>${opts('clip', "Durée de l'extrait", [[10, '10 s'], [15, '15 s'], [20, '20 s'], [30, '30 s']])}</div>
+      </section>
+      <section class="rs-sec">
+        <h4 class="rs-head">Accès</h4>
+        <div class="rs-row rs-notgame"><span>Commandes</span>${opts('control', 'Qui gère la lecture', [['chef', 'Moi'], ['modos', 'Modos'], ['all', 'Tous']])}</div>
+        <div class="rs-row"><span>Places</span>${opts('maxPeople', 'Places', [[4, '4'], [8, '8'], [15, '15'], [0, '∞']])}</div>
+        <label class="rs-row"><span>Entrée sur demande</span>${sw('private', 'Entrée sur demande')}</label>
+      </section>`;
 
   container.innerHTML = `
-    <div class="sf">
-      <div class="seg three" data-key="mode">
-        <button type="button" data-mode="party">Listening party</button>
-        <button type="button" data-mode="jukebox">Jukebox</button>
-        <button type="button" data-mode="game">Guess Who?</button>
+    <div class="rs${compact ? ' rs-compact' : ''}">
+      <div class="rs-modes" role="radiogroup" aria-label="Type de salle">
+        ${RS_MODES.map(([m, title, sub]) => `
+          <button type="button" class="rs-mode" role="radio" data-mode="${m}">
+            <svg class="rs-art" viewBox="0 0 80 50" aria-hidden="true">${RS_ART[m]}</svg>
+            <b>${title}</b><small>${sub}</small>
+          </button>`).join('')}
       </div>
 
-      <input class="field" data-key="name" maxlength="40" placeholder="${esc(namePlaceholder)}" aria-label="Nom de la salle">
-
-      <div class="sf-album sf-party">
-        <div class="alb-picked hidden"></div>
-        <div class="alb-search">
-          <input class="field" placeholder="Album" autocomplete="off" aria-label="Album">
-          <div class="alb-results"></div>
+      <div class="rs-fields">
+        ${compact ? '' : `<label class="rs-field"><span>Nom</span><input class="rs-input" data-key="name" maxlength="40" placeholder="${esc(namePlaceholder)}" aria-label="Nom de la salle"></label>`}
+        <div class="rs-album rs-party">
+          <div class="alb-picked hidden"></div>
+          <div class="alb-search">
+            <span class="rs-search">
+              ${rsSvg('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>')}
+              <input class="rs-input" placeholder="Quel album ?" autocomplete="off" aria-label="Album">
+            </span>
+            <div class="alb-results"></div>
+          </div>
         </div>
       </div>
 
-      <div class="sf-rows">
-        <label class="sf-row sf-party"><span>Enchaîner</span><span class="switch"><input type="checkbox" data-key="continuous"><i></i></span></label>
-        <label class="sf-row sf-party"><span>Notes de chacun</span><span class="switch"><input type="checkbox" data-key="showVotes"><i></i></span></label>
-        <div class="sf-row sf-party sf-break"><span>Après les notes</span>${chips('countdown', [[5, '5 s'], [10, '10 s'], [20, '20 s'], [0, 'Manuel']])}</div>
-        <div class="sf-row sf-game"><span>Rounds</span>${chips('rounds', [[5, '5'], [10, '10'], [15, '15'], [20, '20']])}</div>
-        <div class="sf-row sf-game"><span>Extrait</span>${chips('clip', [[10, '10 s'], [15, '15 s'], [20, '20 s'], [30, '30 s']])}</div>
-        <div class="sf-row sf-notgame"><span>Contrôle</span>${chips('control', [['chef', 'Chef'], ['modos', '+ modos'], ['all', 'Tous']])}</div>
-        <div class="sf-row"><span>Places</span>${chips('maxPeople', [[4, '4'], [8, '8'], [15, '15'], [0, '∞']])}</div>
-        <label class="sf-row"><span>Sur invitation</span><span class="switch"><input type="checkbox" data-key="private"><i></i></span></label>
-      </div>
+      ${compact ? `
+      <details class="rs-more">
+        <summary><span class="rs-sum"></span><span class="rs-edit">Réglages${rsSvg('<path d="M9 6l6 6-6 6"/>')}</span></summary>
+        <div class="rs-more-body">${sections}</div>
+      </details>` : sections}
     </div>`;
 
   const $c = (sel) => container.querySelector(sel);
+  const $$c = (sel) => container.querySelectorAll(sel);
+
+  // La phrase qui résume les réglages (fermée = on voit tout d'un coup d'œil)
+  function summary() {
+    const door = v.private ? 'Entrée sur demande.' : 'Entrée libre.';
+    const seats = v.maxPeople ? ` ${v.maxPeople} places.` : '';
+    const who = { chef: 'Toi seul gères la lecture.', modos: 'Toi et tes modos gérez la lecture.', all: 'Tout le monde gère la lecture.' }[v.control];
+    if (v.mode === 'game') return `${v.rounds} sons de ${v.clip} s, environ ${Math.max(1, Math.round(v.rounds * (v.clip + 12) / 60))} min. ${door}${seats}`;
+    const listen = v.mode === 'party'
+      ? (v.continuous ? 'Les titres s\'enchaînent, on note en écoutant. ' : (v.countdown ? `Pause pour noter, reprise après ${v.countdown} s. ` : 'Pause pour noter, tu relances à la main. '))
+      : '';
+    return `${listen}${who} ${door}${seats}`;
+  }
+
   function paint() {
-    if (document.activeElement !== $c('[data-key="name"]')) $c('[data-key="name"]').value = v.name;
-    container.querySelectorAll('.seg button').forEach((b) => b.classList.toggle('on', b.dataset.mode === v.mode));
-    $c('[data-key="continuous"]').checked = v.continuous;
+    const name = $c('[data-key="name"]');
+    if (name && document.activeElement !== name) name.value = v.name;
+    $$c('.rs-mode').forEach((b) => {
+      const on = b.dataset.mode === v.mode;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-checked', on);
+    });
+    $c('[data-key="pause"]').checked = !v.continuous;
     $c('[data-key="private"]').checked = v.private;
     $c('[data-key="showVotes"]').checked = v.showVotes !== false;
-    container.querySelectorAll('.chips').forEach((g) => g.querySelectorAll('.chip')
-      .forEach((c) => c.classList.toggle('on', String(v[g.dataset.key]) === c.dataset.val)));
-    container.querySelectorAll('.sf-party').forEach((el) => el.classList.toggle('hidden', v.mode !== 'party'));
-    container.querySelectorAll('.sf-game').forEach((el) => el.classList.toggle('hidden', v.mode !== 'game'));
-    container.querySelectorAll('.sf-notgame').forEach((el) => el.classList.toggle('hidden', v.mode === 'game'));
-    $c('.sf-break').classList.toggle('hidden', v.mode !== 'party' || v.continuous);
+    $$c('.rs-opts').forEach((g) => g.querySelectorAll('button').forEach((b) => {
+      const on = String(v[g.dataset.key]) === b.dataset.val;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-checked', on);
+    }));
+    $$c('.rs-party').forEach((el) => el.classList.toggle('hidden', v.mode !== 'party'));
+    $$c('.rs-game').forEach((el) => el.classList.toggle('hidden', v.mode !== 'game'));
+    $$c('.rs-notgame').forEach((el) => el.classList.toggle('hidden', v.mode === 'game'));
+    $c('.rs-break').classList.toggle('hidden', v.continuous);
+    $$c('.rs-sum').forEach((el) => { el.textContent = summary(); });
+
     // Album choisi : sa pochette remplace le champ de recherche
     const a = v.album;
     $c('.alb-picked').classList.toggle('hidden', !a);
@@ -87,7 +164,7 @@ function settingsForm(container, initial, { onChange = () => {}, namePlaceholder
     $c('.alb-picked').innerHTML = a ? `
       <span class="alb-cover">${a.artwork ? `<img src="${esc(a.artwork)}" alt="">` : ''}</span>
       <span class="alb-text"><b>${esc(a.title)}</b><small>${esc(a.artist)}</small></span>
-      <button type="button" class="alb-x" aria-label="Retirer l'album">×</button>` : '';
+      <button type="button" class="alb-x" aria-label="Changer d'album">${rsSvg('<path d="M7 7l10 10M17 7L7 17"/>')}</button>` : '';
   }
   function set(key, val) {
     v = { ...v, [key]: val };
@@ -95,21 +172,21 @@ function settingsForm(container, initial, { onChange = () => {}, namePlaceholder
     onChange({ [key]: val }, v);
   }
 
-  container.querySelectorAll('.seg button').forEach((b) => b.addEventListener('click', () => set('mode', b.dataset.mode)));
-  container.querySelectorAll('.chips').forEach((g) => g.addEventListener('click', (e) => {
-    const c = e.target.closest('.chip');
-    if (!c) return;
-    const raw = c.dataset.val;
-    set(g.dataset.key, /^\d+$/.test(raw) ? Number(raw) : raw);
+  $$c('.rs-mode').forEach((b) => b.addEventListener('click', () => set('mode', b.dataset.mode)));
+  $$c('.rs-opts').forEach((g) => g.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    set(g.dataset.key, /^\d+$/.test(b.dataset.val) ? Number(b.dataset.val) : b.dataset.val);
   }));
-  $c('[data-key="continuous"]').addEventListener('change', (e) => set('continuous', e.target.checked));
+  $c('[data-key="pause"]').addEventListener('change', (e) => set('continuous', !e.target.checked));
   $c('[data-key="private"]').addEventListener('change', (e) => set('private', e.target.checked));
   $c('[data-key="showVotes"]').addEventListener('change', (e) => set('showVotes', e.target.checked));
   albumSearch($c('.alb-search input'), $c('.alb-results'), (a) => set('album', a));
   $c('.alb-picked').addEventListener('click', (e) => { if (e.target.closest('.alb-x')) set('album', null); });
   // Le nom est envoyé quand on a fini de taper (pas à chaque lettre)
+  const nameInput = $c('[data-key="name"]');
   let t;
-  $c('[data-key="name"]').addEventListener('input', (e) => {
+  if (nameInput) nameInput.addEventListener('input', (e) => {
     v.name = e.target.value;
     clearTimeout(t);
     t = setTimeout(() => onChange({ name: v.name.trim() }, v), 600);
@@ -117,7 +194,8 @@ function settingsForm(container, initial, { onChange = () => {}, namePlaceholder
 
   paint();
   return {
-    get: () => ({ ...v, name: v.name.trim() }),
-    set: (nv) => { v = { ...v, ...nv, ...(document.activeElement === $c('[data-key="name"]') ? { name: v.name } : {}) }; paint(); },
+    // Sans nom tapé, la salle prend le nom de l'album
+    get: () => ({ ...v, name: v.name.trim() || (v.mode === 'party' && v.album ? v.album.title : '') }),
+    set: (nv) => { v = { ...v, ...nv, ...(nameInput && document.activeElement === nameInput ? { name: v.name } : {}) }; paint(); },
   };
 }
