@@ -649,3 +649,124 @@ body.room .now { margin: 22px 0 14px; }
   font-family: var(--display); font-weight: 800; font-stretch: var(--tight); letter-spacing: -0.005em;
 }
 .recap-head strong span, .end-avgs strong span { font-family: var(--sans); font-weight: 500; font-stretch: normal; }
+
+/* ══════════════════════════════════════════════
+   v5 — animations « premium », avec retenue
+   Règle : on anime ce qui change (un titre, une révélation,
+   un podium), jamais pour décorer. Courbe ressort sans rebond.
+   ══════════════════════════════════════════════ */
+
+/* Passage d'une page à l'autre (accueil → salle → profil) : fondu enchaîné doux */
+@view-transition { navigation: auto; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .35s; animation-timing-function: ease; }
+
+/* Accueil : une seule entrée, le logo et le formulaire sortent du flou ensemble */
+.home:not(.creating) .home-card { animation: homeIn .9s var(--spring) both; }
+@keyframes homeIn { from { opacity: 0; filter: blur(14px); transform: translateY(10px); } }
+
+/* Nouveau son : le titre monte derrière un cache, l'artiste suit, la pochette sort du flou */
+#title.swap { animation: titleIn .75s var(--spring) both; }
+#author.swap { animation: titleIn .75s var(--spring) .08s both; }
+@keyframes titleIn { from { clip-path: inset(0 0 100% 0); transform: translateY(.35em); opacity: .2; } to { clip-path: inset(0 0 -20% 0); } }
+#cover.swap { animation: coverIn .9s var(--spring) both; }
+@keyframes coverIn { from { opacity: 0; filter: blur(10px); transform: scale(1.04); } }
+
+/* Notes : l'étoile se remplit au lieu d'apparaître d'un coup */
+.stars button .s-fill { transition: clip-path .22s ease; }
+
+/* File : le titre en cours glisse d'une ligne à l'autre en douceur */
+.queue li { transition: background-color .35s ease, opacity .35s ease; }
+
+/* Guess Who? : la révélation est LE moment animé du jeu */
+.g-owner { animation: ownerIn .6s var(--spring) both; }
+.g-owner:nth-child(2) { animation-delay: .08s; } .g-owner:nth-child(3) { animation-delay: .16s; } .g-owner:nth-child(n+4) { animation-delay: .24s; }
+@keyframes ownerIn { from { opacity: 0; transform: translateY(8px) scale(.9); } }
+.g-board .g-line { animation: lineIn .5s var(--spring) both; animation-delay: calc(.35s + var(--i, 0) * .05s); }
+@keyframes lineIn { from { opacity: 0; transform: translateY(6px); } }
+.g-delta.up, .g-delta.down { animation: deltaIn .5s var(--spring) both; animation-delay: calc(.55s + var(--i, 0) * .05s); }
+.g-board .g-line .g-delta { animation-delay: calc(.6s + var(--i, 0) * .05s); }
+@keyframes deltaIn { from { opacity: 0; transform: scale(.7); } }
+
+/* Fin de partie : les marches du podium montent, 3e puis 2e puis 1re */
+.podium .pod-step { transform-origin: bottom; animation: podUp .8s var(--spring) both; }
+.podium .pod-3 .pod-step { animation-delay: .1s; } .podium .pod-2 .pod-step { animation-delay: .25s; } .podium .pod-1 .pod-step { animation-delay: .4s; }
+@keyframes podUp { from { transform: scaleY(0); } }
+.podium .pod > :not(.pod-step) { animation: fadeIn .5s ease both; animation-delay: .7s; }
+
+/* ── Guess Who? v5 : son entier, vote à la fin, bonus ── */
+.g-yt { position: fixed; left: -10px; top: -10px; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.g-listen { margin-top: 5vh; display: grid; justify-items: center; gap: 14px; color: var(--muted); font-size: 14px; }
+.g-eq { display: flex; align-items: flex-end; gap: 4px; height: 22px; }
+.g-eq i { width: 4px; height: 100%; border-radius: 2px; background: var(--accent); transform-origin: bottom; animation: eq 1.1s ease-in-out infinite; }
+.g-eq i:nth-child(2) { animation-delay: -.3s; } .g-eq i:nth-child(3) { animation-delay: -.6s; } .g-eq i:nth-child(4) { animation-delay: -.85s; }
+.g-clipbar.vote i { background: var(--text); }
+/* Vote à la fin : tous les visages arrivent en même temps, en cascade rapide */
+.g-pick.all-at-once .g-who { animation: whoIn .5s var(--spring) both; }
+.g-pick.all-at-once .g-who:nth-child(2) { animation-delay: .04s; } .g-pick.all-at-once .g-who:nth-child(3) { animation-delay: .08s; }
+.g-pick.all-at-once .g-who:nth-child(4) { animation-delay: .12s; } .g-pick.all-at-once .g-who:nth-child(n+5) { animation-delay: .16s; }
+@keyframes whoIn { from { opacity: 0; transform: translateY(10px) scale(.92); } }
+.gw-nobonus .rules-bonus { display: none; }
+
+/* Moins d'animations demandées : tout ce qui précède s'éteint */
+@media (prefers-reduced-motion: reduce) {
+  @view-transition { navigation: none; }
+  .home-card, #title.swap, #author.swap, #cover.swap, .g-owner, .g-board .g-line, .g-delta, .podium .pod-step,
+  .podium .pod > *, .g-pick.all-at-once .g-who { animation: none !important; }
+  .g-eq i { animation: none; transform: scaleY(.5); }
+}
+
+/* ══════════════════════════════════════════════
+   v5 — Première programmée
+   L'attente a sa propre scène : la pochette, le compte à rebours
+   en typo d'affiche, la date, le bouton du chef. Les réactions restent.
+   ══════════════════════════════════════════════ */
+body.premiere-wait .screen-wrap,
+body.premiere-wait .info > :not(.reactions),
+body.premiere-wait .up-next,
+body.premiere-wait .tray { display: none !important; }
+.premiere {
+  width: 100%; max-width: 520px; margin: auto; padding: 8px 0 12px;
+  display: flex; flex-direction: column; align-items: center; text-align: center;
+}
+.pr-art { width: min(46vw, 220px, 28dvh); aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: var(--surface-2);
+  box-shadow: 0 30px 80px -24px color-mix(in srgb, var(--accent) 70%, transparent); margin-bottom: 22px; }
+.pr-art img { width: 100%; height: 100%; object-fit: cover; display: block; animation: coverIn 1s var(--spring) both; }
+.pr-label { font-size: 13px; font-weight: 600; color: var(--accent); }
+.pr-album { font-family: var(--display); font-weight: 800; font-stretch: var(--tight); font-size: clamp(30px, 6vw, 44px); line-height: 1; margin-top: 4px; }
+.pr-artist { color: var(--muted); margin-top: 6px; }
+.pr-count {
+  margin-top: 26px; font-family: var(--display); font-weight: 800; font-stretch: var(--tight);
+  font-size: clamp(44px, 9vw, 76px); line-height: 1; letter-spacing: 0; font-variant-numeric: tabular-nums;
+}
+.pr-when { color: var(--muted); margin-top: 8px; font-size: 15px; }
+.pr-cta { margin-top: 26px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.pr-cta .btn { min-width: 230px; }
+.pr-state { color: var(--muted); font-size: 13px; }
+#pr-share { padding-top: 4px; }
+body.premiere-wait .reactions { margin-top: 18px; }
+
+/* Le 3-2-1 du lancement : plein écran, un chiffre géant à la couleur de l'album */
+.premiere-go {
+  position: fixed; inset: 0; z-index: 300; display: grid; place-items: center; pointer-events: none;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+  font-family: var(--display); font-weight: 800; font-stretch: var(--tight);
+  font-size: min(48vw, 60dvh); line-height: 1; color: var(--text);
+  text-shadow: 0 0 80px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+/* Réglage « Quand » : le champ date garde la typo du site */
+.rs-dt {
+  font: inherit; font-size: 15px; color: var(--text); background: var(--fill); border: 0; border-radius: 10px;
+  padding: 8px 10px; color-scheme: dark; outline: none;
+}
+.rs-dt:focus-visible { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 60%, transparent); }
+.rs-when { display: grid; }
+@media (prefers-reduced-motion: reduce) { .pr-art img { animation: none; } }
+
+/* Guess Who? : aide « Tout importer » Spotify (3 étapes courtes, dans la carte de limite) */
+.g-sp-help { list-style: none; counter-reset: sp; display: grid; gap: 8px; margin: 14px 0 2px; text-align: left; }
+.g-sp-help li { counter-increment: sp; display: grid; grid-template-columns: 22px 1fr; gap: 8px; align-items: baseline; color: var(--muted); }
+.g-sp-help li::before { content: counter(sp); width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--fill); color: var(--text); font-size: 11px; font-weight: 700; }
+.g-sp-help b { color: var(--text); font-weight: 600; }

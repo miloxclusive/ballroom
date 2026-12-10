@@ -360,7 +360,9 @@ function emitJoin() {
     onState(res.state);
     if (new URLSearchParams(location.search).get('new')) {
       history.replaceState(null, '', `/r/${CODE}`);
-      if (!isNarrow() && !document.body.classList.contains('queue-hidden')) $('#add-input').focus();
+      // Salle créée avec un album : il part tout seul dans la file
+      if (isChef() && isParty() && state.settings.album && !state.queue.length) launchAlbum(state.settings.album);
+      else if (!isNarrow() && !document.body.classList.contains('queue-hidden')) $('#add-input').focus();
     }
   });
 }
@@ -419,7 +421,7 @@ function render() {
   $('#empty-links').classList.toggle('hidden', !canAdd());
   const ea = $('#empty-links');
   const html = plan
-    ? `<button type="button" class="empty-add primary" id="empty-album">Lancer l’album</button><button type="button" class="empty-add" id="empty-add">Autre chose</button>`
+    ? `<button type="button" class="empty-add primary" id="empty-album">Lancer l’album</button>`
     : `<button type="button" class="empty-add" id="empty-add">+ Ajouter</button>`;
   if (ea.dataset.html !== html) { ea.innerHTML = html; ea.dataset.html = html; }
 
@@ -464,6 +466,7 @@ function render() {
   // Phase sur <body> : la mise en page réserve plus de place au panneau de notes / au récap
   document.body.classList.toggle('game-mode', isGame());
   if (window.renderGame) window.renderGame();
+  if (window.renderPremiere) window.renderPremiere(); // première programmée : écran d'attente
   document.body.classList.toggle('phase-break', phase === 'break' && party);
   document.body.classList.toggle('phase-end', phase === 'end' && party && !!item);
 
@@ -934,7 +937,9 @@ function renderTopbar() {
   const al = st.mode === 'party' ? st.album : null;
   $('#room-art').classList.toggle('hidden', !(al && al.artwork));
   $('#room-art').innerHTML = al && al.artwork ? `<img src="${esc(al.artwork)}" alt="">` : '';
-  const bits = [al ? `${al.title} · ${al.artist}` : MODE_LABEL[st.mode]];
+  // La salle porte déjà le nom de l'album ? On ne le répète pas : juste l'artiste
+  const sameName = al && (st.name || '').trim().toLowerCase() === al.title.trim().toLowerCase();
+  const bits = [al ? (sameName ? al.artist || MODE_LABEL[st.mode] : `${al.title} · ${al.artist}`) : MODE_LABEL[st.mode]];
   if (st.maxPeople) bits.push(`${state.members.length}/${st.maxPeople}`);
   if (st.private) bits.push('privée');
   $('#room-sub').textContent = bits.join(' · ');
@@ -948,7 +953,11 @@ function openSettings() {
   if (!isChef()) return;
   if (!roomForm) {
     roomForm = settingsForm($('#settings-form'), state.settings, {
-      onChange: (patch) => socket.emit('settings:set', patch),
+      onChange: (patch) => {
+        socket.emit('settings:set', patch);
+        // Le chef choisit un album dans les réglages : il part dans la file
+        if (patch.album && isParty()) launchAlbum(patch.album);
+      },
       namePlaceholder: $('#room-name').textContent,
     });
   }
@@ -1362,22 +1371,42 @@ async function addFound(type, x, clip) {
   if (!items.length) { toast('Pas trouvé sur YouTube'); return false; }
   const res = await new Promise((ok) => socket.emit('queue:add', { items }, ok));
   if (res.error) { toast(res.error); return false; }
-  toast(type === 'album' ? `+${res.added} titres` : 'Ajouté');
+  // Titres sans version officielle sur YouTube : sautés (jamais remplacés par un upload de fan)
+  const miss = r.missing ? `, ${r.missing} sans version officielle` : '';
+  toast(type === 'album' ? `+${res.added} titres${miss}` : 'Ajouté');
   return true;
 }
 
-// "Lancer l'album" : l'album choisi à la création, trouvé et ajouté en un clic
-document.addEventListener('click', async (e) => {
+// Mettre un album dans la file : l'album choisi (création ou réglages), titre par titre dans l'ordre.
+// L'album garde son id Deezer → on retrouve la tracklist exacte, sans nouvelle recherche approximative.
+let albumLoading = null;
+async function launchAlbum(plan) {
+  if (!plan || albumLoading === plan.title) return false;
+  albumLoading = plan.title;
+  const b = $('#empty-album');
+  if (b) { b.disabled = true; b.textContent = 'Chargement de l’album…'; }
+  toast(`Chargement de ${plan.title}…`);
+  let ok = false;
+  try {
+    let hit = plan.id ? { id: plan.id, title: plan.title, artist: plan.artist, artwork: plan.artwork } : null;
+    if (!hit) {
+      // Ancien album sans id : on cherche, en vérifiant le titre ET l'artiste
+      const r = await fetch(`/api/find?type=album&q=${encodeURIComponent(`${plan.artist || ''} ${plan.title}`.trim())}`);
+      const list = r.ok ? await r.json() : [];
+      const norm = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+      const sameArtist = (x) => !plan.artist || norm(x.artist) === norm(plan.artist);
+      hit = list.find((x) => norm(x.title) === norm(plan.title) && sameArtist(x)) || list.find((x) => norm(x.title).includes(norm(plan.title)) && sameArtist(x));
+      if (!hit) toast('Album introuvable, ajoute-le depuis la recherche');
+    }
+    if (hit) ok = await addFound('album', hit, false);
+  } catch { toast('Recherche indisponible'); }
+  albumLoading = null;
+  const b2 = $('#empty-album');
+  if (b2) { b2.disabled = false; b2.textContent = 'Lancer l’album'; }
+  return ok;
+}
+document.addEventListener('click', (e) => {
   const b = e.target.closest('#empty-album');
   if (!b || b.disabled) return;
-  const plan = state && state.settings.album;
-  if (!plan) return;
-  b.disabled = true; b.textContent = 'Recherche…';
-  try {
-    const r = await fetch(`/api/find?type=album&q=${encodeURIComponent(`${plan.artist || ''} ${plan.title}`.trim())}`);
-    const list = r.ok ? await r.json() : [];
-    const norm = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
-    const hit = list.find((x) => norm(x.title) === norm(plan.title)) || list.find((x) => norm(x.title).includes(norm(plan.title))) || list[0];
-    if (!hit || !(await addFound('album', hit, false))) { b.disabled = false; b.textContent = 'Lancer l’album'; }
-  } catch { b.disabled = false; b.textContent = 'Lancer l’album'; toast('Recherche indisponible'); }
+  launchAlbum(state && state.settings.album);
 });

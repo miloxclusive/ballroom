@@ -1,6 +1,8 @@
 // ─────────────────────────────────────────────────────────────
 //  Mode jeu « À qui est ce son ? » — l'écran
 //  lobby (chacun apporte ses sons) → rounds (extrait + vote) → révélation → fin (podium)
+//  Son entier : lu par un lecteur YouTube caché (current.videoId) au lieu de l'extrait Deezer.
+//  Vote à la fin : on écoute sans voter, 3-2-1, puis tout le monde vote en même temps.
 //  Utilise ce que room.js fournit : socket, state, meId, clock, avatarHTML, toast, esc…
 // ─────────────────────────────────────────────────────────────
 (function () {
@@ -9,6 +11,10 @@
   const keep300 = new Set(); // playlists Apple où le joueur a choisi de garder les 300 premiers sons
   let shortcutUrl = '';
   fetch('/api/config').then((r) => r.json()).then((c) => { shortcutUrl = c.shortcut || ''; }).catch(() => {});
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const spHelp = new Set();                                  // aide « Tout importer » Spotify ouverte
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  let lastStage = null;
   let picks = new Set(), lastRoundKey = null, built = '', audio = null, nextAudio = null, audioKey = null, soundBlocked = false, tick = null;
 
   socket.on('game:me', (m) => { gme = m || gme; draw(); });
@@ -18,10 +24,56 @@
   const fmtPts = (n) => (n > 0 ? `+${n}` : String(n));
   const playerById = (id) => (G()?.players || []).find((p) => p.id === id) || (state.members || []).find((m) => m.id === id) || { name: '?' };
 
+  // ── Son entier : lecteur YouTube caché, lancé pile au top départ ──
+  let yt = null, ytReady = false, ytKey = null, ytTimer = null;
+  function ytEnsure(cb) {
+    if (yt && ytReady) return cb();
+    if (!window.YT || !YT.Player) return setTimeout(() => ytEnsure(cb), 300);
+    if (!yt) {
+      const host = document.createElement('div');
+      host.id = 'g-yt';
+      host.className = 'g-yt';
+      document.body.appendChild(host);
+      yt = new YT.Player('g-yt', {
+        width: 1, height: 1,
+        playerVars: { autoplay: 0, controls: 0, disablekb: 1, playsinline: 1, rel: 0 },
+        events: { onReady: () => { ytReady = true; cb(); } },
+      });
+    }
+  }
+  function ytStop() { clearTimeout(ytTimer); if (yt && ytReady) try { yt.pauseVideo(); } catch {} ytKey = null; }
+  function syncVideo(c) {
+    if (ytKey === c.videoId + c.startAt) {
+      if (clock.now() > c.endsAt && yt && ytReady) try { yt.pauseVideo(); } catch {}
+      return;
+    }
+    ytKey = c.videoId + c.startAt;
+    ytEnsure(() => {
+      if (ytKey !== c.videoId + c.startAt) return;
+      try { yt.cueVideoById({ videoId: c.videoId, startSeconds: 0 }); } catch {}
+      const go = () => {
+        if (ytKey !== c.videoId + c.startAt || clock.now() > c.endsAt) return;
+        try { yt.seekTo(Math.max(0, (clock.now() - c.startAt) / 1000), true); yt.playVideo(); } catch {}
+        // Le navigateur a bloqué le son ? (pas de geste récent) → bouton « Activer le son »
+        setTimeout(() => {
+          const st = yt && yt.getPlayerState ? yt.getPlayerState() : -1;
+          const was = soundBlocked;
+          soundBlocked = st !== 1 && st !== 3 && clock.now() < c.endsAt;
+          if (was !== soundBlocked) { built = ''; draw(); }
+        }, 1800);
+      };
+      clearTimeout(ytTimer);
+      const delay = c.startAt - clock.now();
+      if (delay > 0) ytTimer = setTimeout(go, delay); else go();
+    });
+  }
+
   // ── Son : l'extrait part pile au top départ, pour tout le monde ──
   function syncAudio() {
     const g = G();
     const c = g && g.current;
+    if (g && g.phase === 'round' && c && c.videoId) { if (audio) audio.pause(); audioKey = null; return syncVideo(c); }
+    ytStop();
     const want = g && g.phase === 'round' && c ? c.preview : null;
     if (!want) { if (audio) { audio.pause(); } audioKey = null; preloadNext(); return; }
     if (audioKey !== want) {
@@ -87,6 +139,19 @@
 
   // ── Écrans ── (peu de mots : chaque écran dit une seule chose)
 
+  function tuneLabel(g) {
+    const bits = [`${g.rounds} sons`, g.clip ? `extraits de ${g.clip} s` : 'en entier'];
+    if (g.voteAt === 'end') bits.push('vote à la fin');
+    if (!g.bonus) bits.push('sans bonus');
+    return bits.join(', ');
+  }
+  // Où en est le round : écoute, 3-2-1 avant le vote, vote
+  function stage(c, now = clock.now()) {
+    if (now < c.startAt) return 'start';
+    if (now < c.voteAt) return now < c.endsAt ? 'listen' : 'count';
+    return 'vote';
+  }
+
   function lobbyHTML(g) {
     const ready = g.players.filter((p) => p.count > 0 && p.online).length;
     const mine = (g.players.find((p) => p.id === meId) || {}).count || 0;
@@ -106,22 +171,30 @@
         <span class="g-chip" title="${esc(s.platform)}${s.partial ? ` ne montre que les ${s.count} premiers sons` : ''}"><span>${esc(s.id === 'hand' ? 'Ajoutés à la main' : s.label)}</span><b>${s.count}${s.partial ? '+' : ''}</b><button type="button" data-src="${esc(s.id)}" aria-label="Retirer">×</button></span>`).join('')}</div>` : ''}
       ${gme.sources.filter((s) => s.partial && !keep300.has(s.id)).map((s) => `
         <div class="g-limit">
-          <p><b>${esc(s.label)}</b> : Apple Music ne donne que les ${s.count} premiers sons.</p>
-          <div><button class="g-ghost" type="button" data-keep="${esc(s.id)}">Garder ${s.count}</button><button class="btn small" type="button" id="g-apple-all">Tout importer</button></div>
+          <p><b>${esc(s.label)}</b> : ${esc(s.platform)} ne donne que les ${s.count} premiers sons.</p>
+          <div><button class="g-ghost" type="button" data-keep="${esc(s.id)}">Garder ${s.count}</button><button class="btn small" type="button" ${s.platform === 'Spotify' ? `data-sp-all="${esc(s.id)}"` : 'id="g-apple-all"'}>Tout importer</button></div>
+          ${s.platform === 'Spotify' && spHelp.has(s.id) ? `
+          <ol class="g-sp-help">
+            <li><span>Sur ton ordi, ouvre la playlist dans l’app Spotify</span></li>
+            <li><span>Clique sur un son, puis <b>${mac ? 'Cmd' : 'Ctrl'} + A</b> et <b>${mac ? 'Cmd' : 'Ctrl'} + C</b></span></li>
+            <li><span>Reviens ici et colle dans le champ (<b>${mac ? 'Cmd' : 'Ctrl'} + V</b>)</span></li>
+          </ol>` : ''}
         </div>`).join('')}
       <div class="g-crowd">${g.players.filter((p) => p.online).map((p) => `
         <div class="g-face${p.count ? ' ready' : ''}" title="${esc(p.name)}${p.count ? '' : ' · pas encore de sons'}">${avatarHTML(p)}<small>${esc(p.name)}</small></div>`).join('')}</div>
       <div class="g-cta">
         ${isChef()
           ? `<button class="btn" id="g-start" ${ready < 2 ? 'disabled' : ''}>${ready < 2 ? 'En attente des joueurs' : 'Lancer'}</button>
-             <button class="g-tune" id="g-tune" type="button">${g.rounds} rounds · ${g.clip} s</button>`
+             <button class="g-tune" id="g-tune" type="button">${tuneLabel(g)}</button>`
           : `<p class="g-wait">${ready < 2 ? 'En attente des joueurs' : 'Le chef va lancer'}</p>`}
       </div>`;
   }
 
   function roundHTML(g) {
     const c = g.current;
-    const before = clock.now() < c.startAt;
+    const st = stage(c);
+    const before = st === 'start';
+    const canVote = st === 'vote';
     const sent = !!gme.myVote;
     const chosen = sent ? new Set(gme.myVote) : picks;
     const others = g.players.filter((p) => p.online && p.id !== meId);
@@ -129,17 +202,19 @@
       <div class="g-round">${g.round} / ${g.rounds}</div>
       <div class="g-disc">
         ${c.artwork ? `<img class="g-art blur" src="${esc(c.artwork)}" alt="">` : '<div class="g-art blur"></div>'}
-        <div class="g-cd" id="g-cd">${before ? Math.ceil((c.startAt - clock.now()) / 1000) : ''}</div>
+        <div class="g-cd" id="g-cd">${before ? Math.ceil((c.startAt - clock.now()) / 1000) : st === 'count' ? Math.ceil((c.voteAt - clock.now()) / 1000) : ''}</div>
       </div>
-      <div class="g-clipbar"><i id="g-ring"></i></div>
+      <div class="g-clipbar${canVote && g.voteAt === 'end' ? ' vote' : ''}"><i id="g-ring"></i></div>
       ${soundBlocked ? '<button class="btn small g-sound" id="g-sound">Activer le son</button>' : ''}
       ${gme.owner
         ? `<div class="g-secret"><b>C’est le tien.</b><small>Chut.</small></div>`
-        : `<div class="g-pick${sent ? ' sent' : ''}">${others.map((p) => `
+        : !canVote && g.voteAt === 'end'
+          ? `<div class="g-listen"><span class="g-eq"><i></i><i></i><i></i><i></i></span><p>${st === 'count' ? 'Prépare-toi à voter' : 'Écoute bien, le vote ouvre à la fin du son'}</p></div>`
+        : `<div class="g-pick${sent ? ' sent' : ''}${g.voteAt === 'end' ? ' all-at-once' : ''}">${others.map((p) => `
              <button type="button" class="g-who${chosen.has(p.id) ? ' on' : ''}" data-pick="${esc(p.id)}" ${sent ? 'disabled' : ''}>${avatarHTML(p)}<span>${esc(p.name)}</span></button>`).join('')}</div>
            <p class="g-hint">${sent ? 'Envoyé' : picks.size ? '' : 'Un ou plusieurs'}</p>
            ${sent ? '' : `<button class="btn g-go" id="g-vote" ${picks.size ? '' : 'hidden'}>Valider</button>`}`}
-      ${isChef() ? '<button class="g-ghost" id="g-skip" type="button">Révéler</button>' : ''}`;
+      ${isChef() ? `<button class="g-ghost" id="g-skip" type="button">${g.voteAt === 'end' && !canVote && st !== 'count' ? 'Passer au vote' : 'Révéler'}</button>` : ''}`;
   }
 
   function revealHTML(g) {
@@ -150,11 +225,11 @@
       <div class="g-round">${g.round} / ${g.rounds}</div>
       <div class="g-reveal-art">${c.artwork ? `<img class="g-art" src="${esc(c.artwork)}" alt="">` : '<div class="g-art"></div>'}</div>
       <div class="g-song"><b>${esc(c.title)}</b><span>${esc(c.artist)}</span></div>
-      <div class="g-owners">${owners.map((o) => `<span class="g-owner">${avatarHTML(o)}${esc(o.name)}${(c.traps || []).includes(o.id) ? '<em>piège +75</em>' : ''}</span>`).join('')}</div>
-      <div class="g-board">${g.players.map((p) => {
+      <div class="g-owners">${owners.map((o) => `<span class="g-owner">${avatarHTML(o)}${esc(o.name)}${g.bonus && (c.traps || []).includes(o.id) ? '<em>piège +75</em>' : ''}</span>`).join('')}</div>
+      <div class="g-board">${g.players.map((p, i) => {
         const r = res.get(p.id);
-        const d = r ? r.gained : (c.traps || []).includes(p.id) ? 75 : null;
-        return `<div class="g-line${p.id === meId ? ' me' : ''}">${avatarHTML(p)}<b>${esc(p.name)}</b>
+        const d = r ? r.gained : g.bonus && (c.traps || []).includes(p.id) ? 75 : null;
+        return `<div class="g-line${p.id === meId ? ' me' : ''}" style="--i:${i}">${avatarHTML(p)}<b>${esc(p.name)}</b>
           <span class="g-delta ${d > 0 ? 'up' : d < 0 ? 'down' : ''}">${d == null ? '' : fmtPts(d)}</span><span class="g-total">${p.score}</span></div>`;
       }).join('')}</div>
       <div class="g-timer"><i id="g-timer"></i></div>
@@ -187,7 +262,8 @@
     const g = G();
     const on = !!g && joined && isGame();
     $g('#game').classList.toggle('hidden', !on);
-    if (!on) { if (audio) audio.pause(); return; }
+    if (!on) { if (audio) audio.pause(); ytStop(); return; }
+    document.body.classList.toggle('gw-nobonus', g.bonus === false);
     const roundKey = `${g.phase}|${g.round}`;
     if (roundKey !== lastRoundKey) { picks = new Set(); lastRoundKey = roundKey; }
     // En lobby, on ne réécrit pas les champs en cours de saisie
@@ -214,12 +290,24 @@
     if (g && isGame()) {
       if (g.phase === 'round' && g.current) {
         const c = g.current, now = clock.now();
+        const st = stage(c, now);
+        // Changement d'étape (écoute → 3-2-1 → vote) : on redessine
+        if (st !== lastStage) { lastStage = st; built = ''; draw(); }
         const cd = $g('#g-cd');
-        if (cd) cd.textContent = now < c.startAt ? Math.ceil((c.startAt - now) / 1000) : '';
+        const n = st === 'start' ? Math.ceil((c.startAt - now) / 1000) : st === 'count' ? Math.ceil((c.voteAt - now) / 1000) : '';
+        if (cd && cd.textContent !== String(n)) {
+          cd.textContent = n;
+          // Chaque chiffre arrive puis s'efface (sauf si l'utilisateur a réduit les animations)
+          if (n !== '' && cd.animate && !reduceMotion.matches) cd.animate(
+            [{ opacity: 0, transform: 'scale(1.35)' }, { opacity: 1, transform: 'scale(1)', offset: .25 }, { opacity: .9, transform: 'scale(.96)', offset: .8 }, { opacity: 0, transform: 'scale(.9)' }],
+            { duration: 1000, easing: 'cubic-bezier(.2,.8,.2,1)' });
+        }
         const ring = $g('#g-ring');
-        if (ring) ring.style.width = `${Math.max(0, Math.min(100, ((now - c.startAt) / (c.endsAt - c.startAt)) * 100))}%`;
+        const [a, b] = st === 'vote' && g.voteAt === 'end' ? [c.voteAt, c.voteEnds] : [c.startAt, c.endsAt];
+        if (ring) ring.style.width = `${Math.max(0, Math.min(100, ((now - a) / (b - a)) * 100))}%`;
         if (audio && now > c.endsAt) audio.pause();
-      }
+        if (yt && ytReady && now > c.endsAt + 200 && ytKey) { try { yt.pauseVideo(); } catch {} }
+      } else lastStage = null;
       if (g.phase === 'reveal' && g.current && g.current.nextAt) {
         const t = $g('#g-timer');
         if (t) t.style.width = `${Math.max(0, Math.min(100, 100 - ((g.current.nextAt - clock.now()) / 9000) * 100))}%`;
@@ -253,14 +341,20 @@
     if (first) first.click();
   });
   function pasteList(text) {
+    // Sons copiés depuis Spotify : le site lit chaque son, ça prend quelques secondes
+    const n = spLinks(text);
+    const box = $g('#g-results');
+    if (box && n >= 2) box.innerHTML = `<p class="finder-hint">Lecture de ${n} sons Spotify…</p>`;
     socket.emit('game:paste', { text }, (r) => {
+      const b = $g('#g-results'); if (b) b.innerHTML = '';
       if (!r || r.error) return toast((r && r.error) || 'Liste illisible');
       toast(`${r.label} · ${r.added} sons`);
       closeSheets();
       const ta = $g('#apple-text'); if (ta) { ta.value = ''; ta.classList.add('hidden'); }
     });
   }
-  const looksLikeList = (v) => /^BALLROOM/i.test(v) || v.split('\n').filter((l) => /\s[—–-]\s|\t/.test(l)).length >= 3;
+  const spLinks = (v) => (v.match(/open\.spotify\.com\/(?:intl-[a-z]+\/)?track\/|spotify:track:/g) || []).length;
+  const looksLikeList = (v) => /^BALLROOM/i.test(v) || v.split('\n').filter((l) => /\s[—–-]\s|\t/.test(l)).length >= 3 || spLinks(v) >= 2;
   document.addEventListener('paste', (e) => {
     if (e.target.id === 'apple-text') {
       const v = (e.clipboardData && e.clipboardData.getData('text') || '').trim();
@@ -318,6 +412,8 @@
     if (t.closest('#rules-ok')) return closeSheets();
     const keep = t.closest('[data-keep]');
     if (keep) { keep300.add(keep.dataset.keep); built = ''; draw(); return; }
+    const spAll = t.closest('[data-sp-all]');
+    if (spAll) { spHelp.add(spAll.dataset.spAll); built = ''; draw(); const q = $g('#g-q'); if (q) q.focus(); return; }
     if (t.closest('#g-apple-all')) {
       // Raccourci déjà ajouté une fois sur cet appareil : on commence direct à l'étape 2
       apStep = store.get('ballroom:shortcut') === '1' ? 1 : 0;
@@ -342,6 +438,10 @@
     if (t.closest('#g-again')) return socket.emit('game:lobby');
     if (t.closest('#g-leave')) { location.href = '/'; return; }
     if (t.closest('#g-more')) { $g('#g-history').classList.toggle('hidden'); $g('#g-more').textContent = $g('#g-history').classList.contains('hidden') ? 'Voir les sons' : 'Masquer'; return; }
-    if (t.closest('#g-sound') && audio) { audio.play().then(() => { soundBlocked = false; draw(); }).catch(() => {}); }
+    if (t.closest('#g-sound')) {
+      const c = G() && G().current;
+      if (c && c.videoId && yt && ytReady) { try { yt.seekTo(Math.max(0, (clock.now() - c.startAt) / 1000), true); yt.playVideo(); } catch {} soundBlocked = false; built = ''; draw(); }
+      else if (audio) audio.play().then(() => { soundBlocked = false; draw(); }).catch(() => {});
+    }
   });
 })();

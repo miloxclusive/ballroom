@@ -118,7 +118,10 @@
     error.textContent = '';
     let saved = {};
     try { saved = JSON.parse(store.get('ballroom:roomSettings') || '{}'); } catch {}
-    form = settingsForm($('#create-form'), { ...saved, name: '', album: null }, { namePlaceholder: `Salle de ${name}`, compact: true });
+    form = settingsForm($('#create-form'), { ...saved, name: '', album: null, premiereAt: null }, { namePlaceholder: `Salle de ${name}`, compact: true,
+      // Première programmée : le bouton le dit
+      onChange: (_, v) => { $('#create-go').textContent = v.mode === 'party' && v.premiereAt ? 'Programmer la première' : 'Ouvrir la salle'; } });
+    $('#create-go').textContent = 'Ouvrir la salle';
     $('#join-view').classList.add('hidden');
     $('#create-view').classList.remove('hidden');
     document.querySelector('.home').classList.add('creating');
@@ -134,7 +137,7 @@
     const settings = form.get();
     if (!settings.name) settings.name = `Salle de ${saveName()}`;
     // On garde ces réglages comme base pour la prochaine fois (sauf le nom)
-    const { name, album, ...rest } = settings;   // ni le nom ni l'album : chaque soirée repart de zéro
+    const { name, album, premiereAt, ...rest } = settings;   // ni le nom ni l'album : chaque soirée repart de zéro
     store.set('ballroom:roomSettings', JSON.stringify(rest));
     $('#create-go').disabled = true;
     const socket = io();

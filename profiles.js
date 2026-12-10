@@ -25,7 +25,8 @@ function cleanAlbum(a) {
   if (!a || typeof a !== 'object') return null;
   const title = clean(a.title, 120);
   if (!title) return null;
-  return { title, artist: clean(a.artist, 80), artwork: COVER.test(String(a.artwork)) ? String(a.artwork) : null, year: /^\d{4}$/.test(String(a.year)) ? String(a.year) : null };
+  return { title, artist: clean(a.artist, 80), artwork: COVER.test(String(a.artwork)) ? String(a.artwork) : null, year: /^\d{4}$/.test(String(a.year)) ? String(a.year) : null,
+    id: /^\d{1,12}$/.test(String(a.id)) ? Number(a.id) : null }; // id Deezer : pour retrouver la tracklist exacte
 }
 // Pseudo d'un réseau : "@milo.wav", "milo.wav" ou un lien collé → "milo.wav"
 function cleanHandle(h) {
@@ -213,7 +214,7 @@ function profileRoutes(db) {
         .map((a, i) => ({ a, i }))
         // Albums d'abord, puis EP, puis singles (à popularité égale, Deezer garde son ordre)
         .sort((x, y) => (rank[x.a.record_type] ?? 2) - (rank[y.a.record_type] ?? 2) || x.i - y.i)
-        .map(({ a }) => cleanAlbum({ title: a.title, artist: a.artist && a.artist.name, artwork: a.cover_xl || a.cover_big }))
+        .map(({ a }) => cleanAlbum({ id: a.id, title: a.title, artist: a.artist && a.artist.name, artwork: a.cover_xl || a.cover_big }))
         .filter((a) => {
           if (!a) return false;
           const k = (a.title + '|' + a.artist).toLowerCase(); // pas de doublons (versions explicit / clean)

@@ -83,7 +83,10 @@ const DEFAULT_SETTINGS = {
   private: false,      // salle sur invitation : le chef accepte chaque nouvel arrivant
   showVotes: true,     // listening party : voir la note de chacun une fois que tout le monde a noté
   rounds: 10,          // mode jeu : nombre de rounds
-  clip: 20,            // mode jeu : durée de l'extrait (s)
+  clip: 20,            // mode jeu : durée de l'extrait (s), 0 = son entier
+  voteAt: 'during',    // mode jeu : 'during' (vote pendant l'écoute) | 'end' (3-2-1 après le son, tout le monde vote)
+  bonus: true,         // mode jeu : bonus vitesse + bonus piège (désactivable pour un jeu plus équitable)
+  premiereAt: null,    // première programmée : heure prévue (ms) ; la lecture reste bloquée jusqu'à ce que le chef lance
 };
 function cleanSettings(x, base = DEFAULT_SETTINGS) {
   const out = { ...base };
@@ -92,7 +95,9 @@ function cleanSettings(x, base = DEFAULT_SETTINGS) {
   if (x.album !== undefined) out.album = cleanAlbum(x.album);
   if (['party', 'jukebox', 'game'].includes(x.mode)) out.mode = x.mode;
   if ([5, 10, 15, 20].includes(Number(x.rounds))) out.rounds = Number(x.rounds);
-  if ([10, 15, 20, 30].includes(Number(x.clip))) out.clip = Number(x.clip);
+  if ([0, 10, 15, 20, 30].includes(Number(x.clip))) out.clip = Number(x.clip);
+  if (['during', 'end'].includes(x.voteAt)) out.voteAt = x.voteAt;
+  if (typeof x.bonus === 'boolean') out.bonus = x.bonus;
   if (typeof x.continuous === 'boolean') out.continuous = x.continuous;
   if ([0, 5, 10, 20].includes(Number(x.countdown))) out.countdown = Number(x.countdown);
   if (['chef', 'modos', 'all'].includes(x.control)) out.control = x.control;
@@ -100,12 +105,17 @@ function cleanSettings(x, base = DEFAULT_SETTINGS) {
   if (Number.isInteger(m) && m >= 0 && m <= 100) out.maxPeople = m === 1 ? 2 : m;
   if (typeof x.private === 'boolean') out.private = x.private;
   if (typeof x.showVotes === 'boolean') out.showVotes = x.showVotes;
+  if (x.premiereAt !== undefined) {
+    const t = Number(x.premiereAt);
+    // Entre « il y a 6 h » (salle créée en retard) et dans 60 jours ; sinon pas de première
+    out.premiereAt = x.premiereAt && Number.isFinite(t) && t > Date.now() - 6 * 3600e3 && t < Date.now() + 60 * 86400e3 ? Math.round(t) : null;
+  }
   return out;
 }
 
-function createRoom(hostToken, settings) {
+function createRoom(hostToken, settings, code = null) {
   const room = {
-    code: newCode(),
+    code: code || newCode(),
     hostToken,
     people: new Map(),     // token -> { id, name, role }
     online: new Map(),     // socket.id -> token
@@ -131,10 +141,74 @@ function createRoom(hostToken, settings) {
     carryRoles: new Map(), // salle relancée : token -> rôle gardé de la salle d'avant
     relaunchedTo: null,    // code de la nouvelle salle si le chef a relancé
     invites: new Map(),    // clé d'invitation -> { uid, at } (un ami invité entre direct)
+    premiere: { launched: false, goAt: null }, // première programmée : lancée par le chef ? départ commun à goAt
   };
   rooms.set(room.code, room);
+  savePremiere(room);
   if (room.settings.mode === 'game') game.ensure(room);
   return room;
+}
+
+// ── Première programmée ──────────────────────────────────────
+// Une salle créée pour plus tard (sortie d'album à minuit…). Tant que le chef n'a pas lancé :
+// lecture bloquée, mais on peut déjà entrer, réagir, et le chef prépare la file.
+// La salle est gardée dans la base (collection « premieres ») : elle survit aux redémarrages
+// du serveur (Render s'endort, chaque mise en ligne redémarre) et à la règle « salle vide 2 h ».
+const premierePending = (room) => !!(room.settings.premiereAt && !room.premiere.launched);
+const saveTimers = new Map();
+function savePremiere(room) {
+  if (!db || !premierePending(room)) return;
+  clearTimeout(saveTimers.get(room.code));
+  saveTimers.set(room.code, setTimeout(() => {
+    saveTimers.delete(room.code);
+    if (!premierePending(room)) return;
+    db.collection('premieres').doc(room.code).set({
+      code: room.code, hostToken: room.hostToken, settings: room.settings,
+      queue: room.queue, at: room.settings.premiereAt, savedAt: Date.now(),
+    }).catch((e) => console.warn('Première non sauvegardée :', e.message));
+  }, 1500));
+}
+function forgetPremiere(code) {
+  if (db) db.collection('premieres').doc(code).delete().catch(() => {});
+}
+// Salle inconnue (serveur redémarré) : c'est peut-être une première gardée dans la base
+const restoring = new Map();
+async function findRoom(code) {
+  code = clean(code, 5).toUpperCase();
+  if (rooms.has(code)) return rooms.get(code);
+  if (!db || !/^[A-Z0-9]{5}$/.test(code)) return null;
+  if (!restoring.has(code)) {
+    restoring.set(code, (async () => {
+      try {
+        const snap = await db.collection('premieres').doc(code).get();
+        if (!snap.exists || rooms.has(code)) return rooms.get(code) || null;
+        const d = snap.data();
+        if (!d.at || d.at < Date.now() - 6 * 3600e3) { forgetPremiere(code); return null; }
+        const r = createRoom(d.hostToken, d.settings, code);
+        r.queue = Array.isArray(d.queue) ? d.queue : [];
+        if (r.queue.length) setPlayback(r, { index: 0, position: 0, playing: false });
+        return r;
+      } catch (e) { console.warn('Première introuvable :', e.message); return null; } finally { restoring.delete(code); }
+    })());
+  }
+  return restoring.get(code);
+}
+// Le chef lance : 3-2-1 pour tout le monde, puis le premier titre part au même moment partout
+const PREMIERE_COUNT = 3500;
+function launchPremiere(room) {
+  room.premiere = { launched: true, goAt: Date.now() + PREMIERE_COUNT };
+  forgetPremiere(room.code);
+  clearCountdown(room);
+  room.phase = 'play';
+  setPlayback(room, { index: 0, position: 0, playing: false }); // chacun charge le titre pendant le 3-2-1
+  setTimeout(() => {
+    if (!rooms.has(room.code)) return;
+    cancelStart(room);
+    setPlayback(room, { index: 0, position: 0, playing: true });
+    room.updatedAt = Date.now() + 300;
+    broadcast(room);
+  }, PREMIERE_COUNT);
+  broadcast(room);
 }
 
 // Position actuelle "officielle" de la lecture
@@ -351,6 +425,7 @@ function publicState(room) {
     rateable: [...room.rateable],
     countdown: room.countdown,
     waiting: !!room.waiting,
+    premiere: room.settings.premiereAt ? { at: room.settings.premiereAt, launched: room.premiere.launched, goAt: room.premiere.goAt } : null,
     pending: [...room.pending.values()].map(({ id, name }) => ({ id, name })),
     votes: revealedVotes(room),
     game: room.settings.mode === 'game' ? game.publicView(room) : null,
@@ -396,7 +471,7 @@ function mainRelease(room) {
   const a = room.settings.album;
   return a ? { key: songs.albumKeyOf(a.artist, a.title), title: a.title, author: a.artist, artwork: a.artwork || null, type: 'album' } : null;
 }
-const broadcast = (room) => io.to(room.code).emit('state', publicState(room));
+const broadcast = (room) => { io.to(room.code).emit('state', publicState(room)); savePremiere(room); };
 const game = createGame(io, broadcast); // mode jeu « À qui est ce son ? »
 
 function can(room, socket, action) {
@@ -592,9 +667,9 @@ io.on('connection', (socket) => {
     ack({ code: r.code });
   });
 
-  socket.on('room:join', ({ code, name, token, invite } = {}, ack) => {
+  socket.on('room:join', async ({ code, name, token, invite } = {}, ack) => {
     if (typeof ack !== 'function') return;
-    const r = rooms.get(clean(code, 5).toUpperCase());
+    const r = await findRoom(code);
     if (!r) return ack({ error: "Cette salle n'existe pas (ou plus)." });
     token = clean(token, 64);
     name = clean(name, 24) || 'Anonyme';
@@ -638,9 +713,9 @@ io.on('connection', (socket) => {
   });
 
   // Aperçu avant d'entrer : nom, album, qui est là (rien de privé)
-  socket.on('room:peek', ({ code } = {}, ack) => {
+  socket.on('room:peek', async ({ code } = {}, ack) => {
     if (typeof ack !== 'function') return;
-    const r = rooms.get(clean(code, 5).toUpperCase());
+    const r = await findRoom(code);
     if (!r) return ack({ error: "Cette salle n'existe pas (ou plus)." });
     const st = publicState(r);
     const chef = st.members.find((m) => m.role === 'chef') || r.people.get(r.hostToken);
@@ -651,6 +726,7 @@ io.on('connection', (socket) => {
       private: r.settings.private,
       maxPeople: r.settings.maxPeople,
       count: st.members.length,
+      premiereAt: premierePending(r) ? r.settings.premiereAt : null,
       members: st.members.slice(0, 6).map((m) => ({ name: m.name, avatar: m.avatar || null })),
     });
   });
@@ -666,6 +742,7 @@ io.on('connection', (socket) => {
   // ── Contrôles de lecture (chef + modos) ──
   const control = (fn) => (data = {}) => {
     if (!room || !can(room, socket, 'control')) return;
+    if (premierePending(room)) return; // première : rien ne joue avant que le chef lance
     fn(data);
     broadcast(room);
   };
@@ -881,6 +958,16 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
+  // ── Première : le chef lance ──
+  socket.on('premiere:launch', (_, ack) => {
+    const done = (x) => typeof ack === 'function' && ack(x);
+    if (!room || personOf(room, socket)?.role !== 'chef') return done({ error: 'Seul le chef lance la première' });
+    if (!premierePending(room)) return done({ error: 'Déjà lancée' });
+    if (!room.queue.length) return done({ error: 'L’album n’est pas encore dans la file' });
+    launchPremiere(room);
+    done({ ok: true });
+  });
+
   // ── Réactions ──
   const lastReact = { t: 0 };
   socket.on('react', ({ emoji } = {}) => {
@@ -1057,6 +1144,8 @@ io.on('connection', (socket) => {
 // Ménage : une salle vide depuis 2 h est supprimée
 setInterval(() => {
   for (const [code, r] of rooms) {
+    // Première pas encore lancée : on la garde jusqu'à 6 h après l'heure prévue (elle est aussi dans la base)
+    if (premierePending(r) && r.settings.premiereAt > Date.now() - 6 * 3600e3) continue;
     if (r.emptySince && Date.now() - r.emptySince > 2 * 60 * 60 * 1000) { clearCountdown(r); rooms.delete(code); }
   }
 }, 10 * 60 * 1000);
